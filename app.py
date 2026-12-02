@@ -1,17 +1,17 @@
 import os
 from contextlib import asynccontextmanager
-from typing import Dict, Any, List, Optional, Literal
+from typing import Any, Dict, List, Literal, Optional, Union
 
 import joblib
 import numpy as np
 import pandas as pd
-from fastapi import FastAPI, HTTPException, status, Query
+from fastapi import FastAPI, HTTPException, Query, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from db import db_manager
+import database
 from weather_service import fetch_live_weather_and_soil
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -20,17 +20,6 @@ ARTIFACT_PATH = os.path.join(BASE_DIR, "crop_stress_artifacts.joblib")
 
 ARTIFACTS: Dict[str, Any] = {}
 
-def load_artifacts():
-    if not ARTIFACTS:
-        if not os.path.exists(ARTIFACT_PATH):
-            raise RuntimeError(f"Artifact file not found: {ARTIFACT_PATH}")
-        ARTIFACTS.update(joblib.load(ARTIFACT_PATH))
-        print(f"[ML] Loaded models: {ARTIFACTS.get('reg_model_name')} & {ARTIFACTS.get('cls_model_name')}")
-        print(f"[ML] Registered crops: {len(ARTIFACTS.get('crop_registry', {}))} crops")
-
-# Preload artifacts on import
-load_artifacts()
-
 RISK_LABELS = {0: "Low", 1: "Moderate", 2: "High", 3: "Critical"}
 STAGE_WEIGHTS = {
     "Initial": 0.65,
@@ -38,8 +27,22 @@ STAGE_WEIGHTS = {
     "Mid_Season": 1.00,
     "Late_Season": 0.35,
 }
-
 LITERS_PER_MM_ACRE = 4046.86
+
+
+def load_artifacts() -> None:
+    """Load the dual Random Forest models and 15-crop FAO-56 registry once."""
+    if not ARTIFACTS:
+        if not os.path.exists(ARTIFACT_PATH):
+            raise RuntimeError(f"Artifact file not found: {ARTIFACT_PATH}")
+        ARTIFACTS.update(joblib.load(ARTIFACT_PATH))
+        print(
+            f"[ML] Loaded models: {ARTIFACTS.get('reg_model_name')} & {ARTIFACTS.get('cls_model_name')}"
+        )
+        print(f"[ML] Registered crops: {len(ARTIFACTS.get('crop_registry', {}))} crops")
+
+
+load_artifacts()
 
 
 @asynccontextmanager
@@ -49,9 +52,9 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="Farmer Water & Crop Allocation Tool",
-    description="Interactive Live Agronomic Water Allocation & FAO-56 Stress Modeling for AP & Telangana Farmers",
-    version="3.0.0",
+    title="AgriStress — Farmer & Association Water Allocator",
+    description="Pure MySQL Regional Crop Stress Prediction, CRUD Field Management & Dual Stakeholder Water Allocation",
+    version="4.0.0",
     lifespan=lifespan,
 )
 
@@ -67,28 +70,70 @@ app.add_middleware(
 # Strict Domain Validation Schemas
 # -----------------------------------------------------------------------------
 GrowthStageType = Literal["Initial", "Development", "Mid_Season", "Late_Season"]
-SoilTypeName = Literal["Black_Clay", "Red_Sandy", "Alluvial_Loam"]
+StakeholderRoleType = Literal["Farmer", "Association_Officer"]
 
-class FarmerPlotItem(BaseModel):
-    plot_id: str = Field(..., min_length=1, max_length=50, example="Plot_1")
-    crop_type: str = Field(..., example="Cotton")
+
+class PlotCreateRequest(BaseModel):
+    farmer_name: str = Field(..., min_length=1, max_length=100)
+    crop_code: str = Field(..., min_length=1, max_length=50)
     growth_stage: GrowthStageType = "Mid_Season"
-    area_acres: float = Field(..., gt=0.0, le=100.0, example=2.0)
-    custom_soil_moisture: Optional[float] = Field(None, ge=0.05, le=0.95, example=0.38)
+    area_acres: float = Field(..., gt=0.0, le=100.0)
+    soil_moisture_top: Optional[float] = Field(None, ge=0.05, le=0.95)
+    soil_moisture_root: Optional[float] = Field(None, ge=0.05, le=0.95)
+    soil_moisture_prof: Optional[float] = Field(None, ge=0.05, le=0.95)
+    prev_soil_moisture_root: Optional[float] = Field(None, ge=0.05, le=0.95)
+
+
+class PlotUpdateRequest(BaseModel):
+    farmer_name: Optional[str] = Field(None, min_length=1, max_length=100)
+    crop_code: Optional[str] = Field(None, min_length=1, max_length=50)
+    growth_stage: Optional[GrowthStageType] = None
+    area_acres: Optional[float] = Field(None, gt=0.0, le=100.0)
+    soil_moisture_top: Optional[float] = Field(None, ge=0.05, le=0.95)
+    soil_moisture_root: Optional[float] = Field(None, ge=0.05, le=0.95)
+    soil_moisture_prof: Optional[float] = Field(None, ge=0.05, le=0.95)
+    prev_soil_moisture_root: Optional[float] = Field(None, ge=0.05, le=0.95)
+
+
+class SimulationPlotItem(BaseModel):
+    plot_id: Optional[Union[int, str]] = "Plot_1"
+    farmer_name: Optional[str] = "Farmer"
+    crop_code: str = Field(..., min_length=1, max_length=50)
+    growth_stage: GrowthStageType = "Mid_Season"
+    area_acres: float = Field(..., gt=0.0, le=100.0)
+    soil_moisture_root: Optional[float] = Field(None, ge=0.05, le=0.95)
 
 
 class SimulateAllocationRequest(BaseModel):
-    cluster_name: str = Field(..., min_length=2, example="Shadnagar Ayacut Cluster")
-    available_water_liters: float = Field(..., ge=1000.0, le=5000000.0, example=50000.0)
+    stakeholder_role: StakeholderRoleType = "Farmer"
+    cluster_id: int = Field(..., gt=0)
+    available_water_liters: float = Field(..., ge=1000.0, le=5000000.0)
     water_source_type: Optional[str] = "Borewell"
-    plots: List[FarmerPlotItem] = Field(..., min_length=1)
+    plots: List[SimulationPlotItem] = Field(..., min_length=1)
+
+
+class IrrigationLogCreateRequest(BaseModel):
+    stakeholder_role: StakeholderRoleType = "Association_Officer"
+    total_water_allocated_liters: float = Field(..., ge=0.0)
+    avg_csi: float = Field(..., ge=0.0, le=1.0)
+    plots_served: int = Field(..., ge=0)
 
 
 # -----------------------------------------------------------------------------
-# Agronomic ML Inference Helpers (with Strict Physical Clamping)
+# Agronomic ML Inference Helpers (25 FAO-56 Features + Clamped Bounds)
 # -----------------------------------------------------------------------------
-def run_model_inference(
-    crop_type: str,
+def validate_crop_code(crop_code: str) -> None:
+    """Ensure crop_code exists in crop_stress_artifacts.joblib."""
+    crop_registry = ARTIFACTS.get("crop_registry", {})
+    if crop_code not in crop_registry:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unknown crop_code '{crop_code}'. Available: {list(crop_registry.keys())}",
+        )
+
+
+def run_inference(
+    crop_code: str,
     growth_stage: str,
     soil_type: str,
     sm_top: float,
@@ -103,20 +148,16 @@ def run_model_inference(
     rainfall_10d: float,
     et0_10d: float,
 ) -> Dict[str, Any]:
-    crop_registry = ARTIFACTS["crop_registry"]
-    if crop_type not in crop_registry:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Unknown crop_type '{crop_type}'. Available: {list(crop_registry.keys())}",
-        )
+    """Compute the 25 FAO-56 features and run dual Random Forest inference."""
+    validate_crop_code(crop_code)
 
-    traits = crop_registry[crop_type]
+    traits = ARTIFACTS["crop_registry"][crop_code]
     kc = traits["kc"][growth_stage]
     crit_sm = traits["crit_sm"]
     temp_max_tol = traits["temp_max_tol"]
     root_depth = traits["root_depth"]
 
-    # Strict clamping to training distribution to prevent out-of-domain extrapolation
+    # Clamp inputs to realistic agronomic training bounds
     c_sm_top = float(np.clip(sm_top, 0.05, 0.95))
     c_sm_root = float(np.clip(sm_root, 0.05, 0.95))
     c_sm_prof = float(np.clip(sm_prof, 0.05, 0.95))
@@ -193,7 +234,7 @@ def run_model_inference(
         drivers.append("Optimal physiological & moisture conditions")
 
     return {
-        "crop_type": crop_type,
+        "crop_code": crop_code,
         "crop_category": traits["category"],
         "predicted_csi": round(csi, 4),
         "risk_level": RISK_LABELS.get(risk_idx, "Moderate"),
@@ -212,156 +253,49 @@ def compute_priority_score(csi: float, growth_stage: str) -> float:
     return round(100.0 * (0.70 * csi + 0.30 * stage_w), 2)
 
 
-# -----------------------------------------------------------------------------
-# Static Files & Root
-# -----------------------------------------------------------------------------
-if os.path.exists(STATIC_DIR):
-    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
-
-@app.get("/")
-def get_index():
-    index_file = os.path.join(STATIC_DIR, "index.html")
-    if os.path.exists(index_file):
-        return FileResponse(index_file)
-    return {"message": "Farmer Water & Crop Allocation Tool is running."}
-
-
-# -----------------------------------------------------------------------------
-# Functional API Endpoints
-# -----------------------------------------------------------------------------
-@app.get("/api/regions")
-def get_regions(state: Optional[str] = Query(None, description="Filter clusters by State")):
-    """Returns the list of localized Telangana & Andhra Pradesh farm clusters."""
-    regions = db_manager.get_all_regions(state_filter=state)
-    all_regions = db_manager.get_all_regions()
-    unique_states = sorted(list(set(r["state"] for r in all_regions)))
-    crops_list = list(ARTIFACTS.get("crop_registry", {}).keys())
-    return {
-        "status": "success",
-        "database_backend": db_manager.db_type,
-        "count": len(regions),
-        "states": unique_states,
-        "regions": regions,
-        "supported_crops": crops_list,
-    }
-
-
-@app.get("/api/region/{region_name}/dashboard")
-def get_cluster_dashboard(region_name: str):
-    """Initial dashboard load: fetches farm cluster metadata, live Open-Meteo
-
-    weather, and pre-populated default farmer plots.
-    """
-    region = db_manager.get_region_by_name(region_name)
-    if not region:
-        raise HTTPException(
-            status_code=404,
-            detail=f"Farm Cluster '{region_name}' not found.",
-        )
-
-    # Fetch live weather with real latency
-    weather = fetch_live_weather_and_soil(
-        latitude=float(region["latitude"]),
-        longitude=float(region["longitude"]),
-        fallback_data=region,
-    )
-
-    if weather.get("is_live"):
-        try:
-            db_manager.update_region_weather(region["id"], weather)
-        except Exception:
-            pass
-
-    # Retrieve pre-populated cluster plots
-    raw_plots = db_manager.get_plots_for_region(region["id"])
-    prefill_plots = []
-    for p in raw_plots:
-        prefill_plots.append({
-            "plot_id": p["plot_code"],
-            "farmer_name": p["farmer_name"],
-            "crop_type": p["crop_type"],
-            "growth_stage": p["growth_stage"],
-            "area_acres": float(p["area_acres"]),
-            "custom_soil_moisture": float(p["soil_moisture_root"]),
-        })
-
-    # Default farmer available water for initial planner view (50,000 L)
-    default_available_water = 50000.0
-
-    return {
-        "status": "success",
-        "database_backend": db_manager.db_type,
-        "cluster": {
-            "id": region["id"],
-            "region_name": region["region_name"],
-            "association_name": region.get("association_name", "Local Farm Cluster"),
-            "state": region["state"],
-            "latitude": float(region["latitude"]),
-            "longitude": float(region["longitude"]),
-            "soil_type": region["soil_type"],
-            "default_water_liters": default_available_water,
-        },
-        "weather": {
-            "source": weather.get("source", "Live via Open-Meteo"),
-            "is_live": weather.get("is_live", True),
-            "today_date": weather.get("today_date"),
-            "temp_max": weather["temp_max"],
-            "temp_min": weather["temp_min"],
-            "humidity": weather["humidity"],
-            "wind_speed": weather["wind_speed"],
-            "solar_radiation": weather["solar_radiation"],
-            "rainfall_10d": weather["rainfall_10d"],
-            "et0_10d": weather["et0_10d"],
-            "soil_moisture_top": weather["soil_moisture_top"],
-            "soil_moisture_root": weather["soil_moisture_root"],
-            "soil_moisture_prof": weather["soil_moisture_prof"],
-            "client_latency_ms": weather.get("verification", {}).get("client_latency_ms", 120),
-        },
-        "default_plots": prefill_plots,
-        "supported_crops": list(ARTIFACTS.get("crop_registry", {}).keys()),
-    }
-
-
-@app.post("/api/simulate-allocation")
-def simulate_farmer_allocation(req: SimulateAllocationRequest):
-    """Core Feature: Dynamically simulates crop water stress for the farmer's
-
-    chosen plots and computes optimal prioritized water allocation (in Liters and
-    mm depth) against their available supply with clear deficit/surplus feedback.
-    """
-    region = db_manager.get_region_by_name(req.cluster_name)
-    if not region:
-        raise HTTPException(
-            status_code=404,
-            detail=f"Farm Cluster '{req.cluster_name}' not found.",
-        )
-
-    # 1. Fetch live Open-Meteo weather for this cluster's exact coordinates
-    weather = fetch_live_weather_and_soil(
-        latitude=float(region["latitude"]),
-        longitude=float(region["longitude"]),
-        fallback_data=region,
-    )
-
+def evaluate_and_allocate_plots(
+    cluster: Dict[str, Any],
+    weather: Dict[str, Any],
+    plots_input: List[Dict[str, Any]],
+    available_water_liters: float,
+    water_source_type: str = "Borewell",
+    stakeholder_role: str = "Farmer",
+) -> Dict[str, Any]:
+    """Run ML stress inference on a list of plots and distribute available water."""
     evaluated_plots = []
     min_csi_threshold = 0.10
 
-    for idx, p in enumerate(req.plots, start=1):
-        # Determine baseline root moisture
-        baseline_sm = p.custom_soil_moisture if p.custom_soil_moisture is not None else weather["soil_moisture_root"]
-        sm_root_blend = float(np.clip(0.60 * weather["soil_moisture_root"] + 0.40 * baseline_sm, 0.05, 0.95))
-        sm_top_blend = float(np.clip(0.60 * weather["soil_moisture_top"] + 0.40 * baseline_sm, 0.05, 0.95))
-        sm_prof_blend = float(np.clip(0.60 * weather["soil_moisture_prof"] + 0.40 * (baseline_sm + 0.04), 0.05, 0.95))
+    for idx, p in enumerate(plots_input, start=1):
+        plot_id = p.get("plot_id", idx)
+        farmer_name = p.get("farmer_name") or f"Farmer {idx}"
+        crop_code = p["crop_code"]
+        growth_stage = p["growth_stage"]
+        area_acres = float(p["area_acres"])
 
-        # Model inference
-        inf = run_model_inference(
-            crop_type=p.crop_type,
-            growth_stage=p.growth_stage,
-            soil_type=region["soil_type"],
+        baseline_sm = (
+            float(p["soil_moisture_root"])
+            if p.get("soil_moisture_root") is not None
+            else float(weather["soil_moisture_root"])
+        )
+        sm_root_blend = float(
+            np.clip(0.60 * weather["soil_moisture_root"] + 0.40 * baseline_sm, 0.05, 0.95)
+        )
+        sm_top_src = p.get("soil_moisture_top") if p.get("soil_moisture_top") is not None else baseline_sm
+        sm_prof_src = p.get("soil_moisture_prof") if p.get("soil_moisture_prof") is not None else (baseline_sm + 0.04)
+        prev_sm_src = p.get("prev_soil_moisture_root") if p.get("prev_soil_moisture_root") is not None else baseline_sm
+
+        sm_top_blend = float(np.clip(0.60 * weather["soil_moisture_top"] + 0.40 * float(sm_top_src), 0.05, 0.95))
+        sm_prof_blend = float(np.clip(0.60 * weather["soil_moisture_prof"] + 0.40 * float(sm_prof_src), 0.05, 0.95))
+        prev_sm_blend = float(np.clip(0.60 * weather["prev_soil_moisture_root"] + 0.40 * float(prev_sm_src), 0.05, 0.95))
+
+        inf = run_inference(
+            crop_code=crop_code,
+            growth_stage=growth_stage,
+            soil_type=cluster["soil_type"],
             sm_top=sm_top_blend,
             sm_root=sm_root_blend,
             sm_prof=sm_prof_blend,
-            prev_sm_root=sm_root_blend,
+            prev_sm_root=prev_sm_blend,
             temp_max=weather["temp_max"],
             temp_min=weather["temp_min"],
             humidity=weather["humidity"],
@@ -372,36 +306,38 @@ def simulate_farmer_allocation(req: SimulateAllocationRequest):
         )
 
         csi = inf["predicted_csi"]
-        p_score = compute_priority_score(csi, p.growth_stage)
+        p_score = compute_priority_score(csi, growth_stage)
 
-        # Agronomic Ideal Water Depth (mm) to relieve physiological stress
         if csi >= min_csi_threshold:
             ideal_depth_mm = max(6.0, round(csi * 32.0 * inf["kc"], 1))
         else:
             ideal_depth_mm = 0.0
 
-        ideal_liters = round(p.area_acres * LITERS_PER_MM_ACRE * ideal_depth_mm, 1)
-        demand_weight = (p_score * p.area_acres) if csi >= min_csi_threshold else 0.05
+        ideal_liters = round(area_acres * LITERS_PER_MM_ACRE * ideal_depth_mm, 1)
+        demand_weight = (p_score * area_acres) if csi >= min_csi_threshold else 0.05
 
-        evaluated_plots.append({
-            "plot_id": p.plot_id,
-            "crop_type": p.crop_type,
-            "crop_category": inf["crop_category"],
-            "growth_stage": p.growth_stage,
-            "area_acres": round(p.area_acres, 2),
-            "blended_soil_moisture": inf["effective_sm_root"],
-            "predicted_csi": csi,
-            "risk_level": inf["risk_level"],
-            "priority_score": p_score,
-            "demand_weight": demand_weight,
-            "ideal_depth_mm": ideal_depth_mm,
-            "ideal_liters": ideal_liters,
-            "primary_driver": inf["primary_driver"],
-            "all_drivers": inf["all_drivers"],
-        })
+        evaluated_plots.append(
+            {
+                "plot_id": plot_id,
+                "farmer_name": farmer_name,
+                "crop_code": crop_code,
+                "crop_category": inf["crop_category"],
+                "growth_stage": growth_stage,
+                "area_acres": round(area_acres, 2),
+                "soil_moisture_root": round(baseline_sm, 3),
+                "blended_soil_moisture": inf["effective_sm_root"],
+                "predicted_csi": csi,
+                "risk_level": inf["risk_level"],
+                "priority_score": p_score,
+                "demand_weight": demand_weight,
+                "ideal_depth_mm": ideal_depth_mm,
+                "ideal_liters": ideal_liters,
+                "primary_driver": inf["primary_driver"],
+                "all_drivers": inf["all_drivers"],
+            }
+        )
 
-    # 2. Compute Distribution of Farmer's Available Water
-    avail_water = float(req.available_water_liters)
+    avail_water = float(available_water_liters)
     total_ideal_liters = round(sum(p["ideal_liters"] for p in evaluated_plots), 1)
     total_demand_weight = sum(p["demand_weight"] for p in evaluated_plots)
 
@@ -419,19 +355,17 @@ def simulate_farmer_allocation(req: SimulateAllocationRequest):
             p["allocated_depth_mm"] = 0.0
         del p["demand_weight"]
 
-    # Rank plots strictly by Priority Score descending
     evaluated_plots.sort(key=lambda x: (x["priority_score"], x["predicted_csi"]), reverse=True)
     for idx, p in enumerate(evaluated_plots, start=1):
         p["priority_rank"] = idx
 
-    # 3. Water Deficit / Surplus Feedback
     balance_liters = round(avail_water - total_ideal_liters, 1)
     coverage_pct = round((avail_water / total_ideal_liters) * 100.0, 1) if total_ideal_liters > 0 else 100.0
 
     if balance_liters >= 0:
         water_status = "SURPLUS"
         feedback_message = (
-            f"Sufficient Water Reserve: Your available supply of {avail_water:,.0f} L covers 100% of "
+            f"Sufficient Water Reserve: Available supply of {avail_water:,.0f} L covers 100% of "
             f"crop physiological stress requirements with a surplus of +{balance_liters:,.0f} L."
         )
     else:
@@ -442,7 +376,6 @@ def simulate_farmer_allocation(req: SimulateAllocationRequest):
             f"({deficit:,.0f} L deficit). Water is prioritized for critical & high-risk plots."
         )
 
-    # Summary metrics
     total_acreage = round(sum(p["area_acres"] for p in evaluated_plots), 1)
     total_plots = len(evaluated_plots)
     farm_avg_csi = round(float(np.mean([p["predicted_csi"] for p in evaluated_plots])), 3) if evaluated_plots else 0.0
@@ -452,11 +385,230 @@ def simulate_farmer_allocation(req: SimulateAllocationRequest):
         risk_counts[p["risk_level"]] = risk_counts.get(p["risk_level"], 0) + 1
 
     return {
+        "stakeholder_role": stakeholder_role,
+        "water_budget": {
+            "available_water_liters": avail_water,
+            "total_recommended_liters": total_ideal_liters,
+            "water_balance_liters": balance_liters,
+            "coverage_pct": coverage_pct,
+            "water_status": water_status,
+            "feedback_message": feedback_message,
+            "water_source_type": water_source_type or "Borewell",
+        },
+        "summary": {
+            "total_acreage": total_acreage,
+            "total_plots": total_plots,
+            "farm_avg_csi": farm_avg_csi,
+            "risk_distribution": risk_counts,
+        },
+        "plots": evaluated_plots,
+    }
+
+
+# -----------------------------------------------------------------------------
+# Static Files & Root
+# -----------------------------------------------------------------------------
+if os.path.exists(STATIC_DIR):
+    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+
+@app.get("/")
+def get_index():
+    index_file = os.path.join(STATIC_DIR, "index.html")
+    if os.path.exists(index_file):
+        return FileResponse(index_file)
+    return {"message": "AgriStress Pure MySQL Backend is running."}
+
+
+# -----------------------------------------------------------------------------
+# Functional MySQL-Backed API Endpoints
+# -----------------------------------------------------------------------------
+@app.get("/api/clusters")
+def get_clusters(state: Optional[str] = Query(None, description="Optional state filter")):
+    """SELECT localized AP & Telangana farm clusters with optional WHERE state = %s."""
+    clusters = database.get_all_clusters(state=state)
+    all_clusters = database.get_all_clusters()
+    unique_states = sorted(list(set(c["state"] for c in all_clusters)))
+    crops = database.get_all_crops()
+    supported_crops = list(ARTIFACTS.get("crop_registry", {}).keys())
+
+    return {
         "status": "success",
-        "cluster_name": req.cluster_name,
-        "state": region["state"],
-        "soil_type": region["soil_type"],
-        "coordinates": {"latitude": float(region["latitude"]), "longitude": float(region["longitude"])},
+        "database_backend": "MySQL",
+        "count": len(clusters),
+        "states": unique_states,
+        "clusters": clusters,
+        "crops_master": crops,
+        "supported_crops": supported_crops,
+    }
+
+
+@app.get("/api/clusters/{cluster_id}/dashboard")
+def get_cluster_dashboard(
+    cluster_id: int,
+    stakeholder_role: StakeholderRoleType = Query("Farmer"),
+):
+    """Fetch cluster metadata, JOIN farmer_plots with crops_master, live Open-Meteo weather,
+
+    ML stress inference, prioritized water allocation, and recent logs.
+    """
+    cluster = database.get_cluster_by_id(cluster_id)
+    if not cluster:
+        raise HTTPException(status_code=404, detail=f"Farm cluster id={cluster_id} not found.")
+
+    weather = fetch_live_weather_and_soil(
+        latitude=float(cluster["latitude"]),
+        longitude=float(cluster["longitude"]),
+        fallback_data={
+            "soil_moisture_top": 0.35,
+            "soil_moisture_root": 0.38,
+            "soil_moisture_prof": 0.42,
+            "prev_soil_moisture_root": 0.38,
+        },
+    )
+
+    db_plots = database.get_plots_by_cluster(cluster_id)
+    avail_water = (
+        float(cluster["association_water_quota_liters"])
+        if stakeholder_role == "Association_Officer"
+        else 50000.0
+    )
+
+    alloc = evaluate_and_allocate_plots(
+        cluster=cluster,
+        weather=weather,
+        plots_input=db_plots,
+        available_water_liters=avail_water,
+        water_source_type="Canal Lift" if stakeholder_role == "Association_Officer" else "Borewell",
+        stakeholder_role=stakeholder_role,
+    )
+
+    recent_logs = database.get_logs_by_cluster(cluster_id, limit=15)
+
+    return {
+        "status": "success",
+        "database_backend": "MySQL",
+        "cluster": cluster,
+        "weather": {
+            "source": weather.get("source", "Live via Open-Meteo"),
+            "is_live": weather.get("is_live", True),
+            "today_date": weather.get("today_date"),
+            "temp_max": weather["temp_max"],
+            "temp_min": weather["temp_min"],
+            "humidity": weather["humidity"],
+            "wind_speed": weather["wind_speed"],
+            "solar_radiation": weather["solar_radiation"],
+            "rainfall_10d": weather["rainfall_10d"],
+            "et0_10d": weather["et0_10d"],
+            "soil_moisture_top": weather["soil_moisture_top"],
+            "soil_moisture_root": weather["soil_moisture_root"],
+            "soil_moisture_prof": weather["soil_moisture_prof"],
+            "client_latency_ms": weather.get("verification", {}).get("client_latency_ms", 120),
+        },
+        "db_plots": db_plots,
+        "stakeholder_role": stakeholder_role,
+        "water_budget": alloc["water_budget"],
+        "summary": alloc["summary"],
+        "plots": alloc["plots"],
+        "recent_logs": recent_logs,
+        "supported_crops": list(ARTIFACTS.get("crop_registry", {}).keys()),
+    }
+
+
+@app.post("/api/clusters/{cluster_id}/plots", status_code=status.HTTP_201_CREATED)
+def create_cluster_plot(cluster_id: int, req: PlotCreateRequest):
+    """INSERT INTO farmer_plots to persist a new farmer plot in MySQL."""
+    cluster = database.get_cluster_by_id(cluster_id)
+    if not cluster:
+        raise HTTPException(status_code=404, detail=f"Farm cluster id={cluster_id} not found.")
+
+    validate_crop_code(req.crop_code)
+
+    sm_root = req.soil_moisture_root if req.soil_moisture_root is not None else 0.35
+    sm_top = req.soil_moisture_top if req.soil_moisture_top is not None else round(max(0.05, sm_root - 0.03), 3)
+    sm_prof = req.soil_moisture_prof if req.soil_moisture_prof is not None else round(min(0.95, sm_root + 0.05), 3)
+    prev_sm = req.prev_soil_moisture_root if req.prev_soil_moisture_root is not None else round(max(0.05, sm_root - 0.01), 3)
+
+    created = database.create_plot(
+        cluster_id=cluster_id,
+        farmer_name=req.farmer_name.strip(),
+        crop_code=req.crop_code,
+        growth_stage=req.growth_stage,
+        area_acres=req.area_acres,
+        soil_moisture_top=sm_top,
+        soil_moisture_root=sm_root,
+        soil_moisture_prof=sm_prof,
+        prev_soil_moisture_root=prev_sm,
+    )
+    return {"status": "success", "plot": created}
+
+
+@app.put("/api/plots/{plot_id}")
+def update_existing_plot(plot_id: int, req: PlotUpdateRequest):
+    """UPDATE farmer_plots SET ... WHERE plot_id = %s."""
+    existing = database.get_plot_by_id(plot_id)
+    if not existing:
+        raise HTTPException(status_code=404, detail=f"Plot id={plot_id} not found.")
+
+    if req.crop_code is not None:
+        validate_crop_code(req.crop_code)
+
+    updated = database.update_plot(
+        plot_id=plot_id,
+        farmer_name=req.farmer_name.strip() if req.farmer_name is not None else None,
+        crop_code=req.crop_code,
+        growth_stage=req.growth_stage,
+        area_acres=req.area_acres,
+        soil_moisture_top=req.soil_moisture_top,
+        soil_moisture_root=req.soil_moisture_root,
+        soil_moisture_prof=req.soil_moisture_prof,
+        prev_soil_moisture_root=req.prev_soil_moisture_root,
+    )
+    return {"status": "success", "plot": updated}
+
+
+@app.delete("/api/plots/{plot_id}")
+def remove_existing_plot(plot_id: int):
+    """DELETE FROM farmer_plots WHERE plot_id = %s."""
+    deleted = database.delete_plot(plot_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail=f"Plot id={plot_id} not found.")
+    return {"status": "success", "deleted_plot_id": plot_id}
+
+
+@app.post("/api/simulate-allocation")
+def simulate_allocation(req: SimulateAllocationRequest):
+    """Run live Open-Meteo + ML inference across stakeholder plots & available water."""
+    cluster = database.get_cluster_by_id(req.cluster_id)
+    if not cluster:
+        raise HTTPException(status_code=404, detail=f"Farm cluster id={req.cluster_id} not found.")
+
+    for item in req.plots:
+        validate_crop_code(item.crop_code)
+
+    weather = fetch_live_weather_and_soil(
+        latitude=float(cluster["latitude"]),
+        longitude=float(cluster["longitude"]),
+    )
+
+    plots_payload = [p.model_dump() for p in req.plots]
+    alloc = evaluate_and_allocate_plots(
+        cluster=cluster,
+        weather=weather,
+        plots_input=plots_payload,
+        available_water_liters=req.available_water_liters,
+        water_source_type=req.water_source_type or "Borewell",
+        stakeholder_role=req.stakeholder_role,
+    )
+
+    return {
+        "status": "success",
+        "cluster_id": cluster["cluster_id"],
+        "cluster_name": cluster["cluster_name"],
+        "state": cluster["state"],
+        "soil_type": cluster["soil_type"],
+        "stakeholder_role": req.stakeholder_role,
+        "coordinates": {"latitude": cluster["latitude"], "longitude": cluster["longitude"]},
         "weather_summary": {
             "source": weather.get("source", "Live via Open-Meteo"),
             "is_live": weather.get("is_live", True),
@@ -469,42 +621,50 @@ def simulate_farmer_allocation(req: SimulateAllocationRequest):
             "soil_moisture_root": weather["soil_moisture_root"],
             "client_latency_ms": weather.get("verification", {}).get("client_latency_ms", 120),
         },
-        "water_budget": {
-            "available_water_liters": avail_water,
-            "total_recommended_liters": total_ideal_liters,
-            "water_balance_liters": balance_liters,
-            "coverage_pct": coverage_pct,
-            "water_status": water_status,
-            "feedback_message": feedback_message,
-            "water_source_type": req.water_source_type or "Borewell",
-        },
-        "summary": {
-            "total_acreage": total_acreage,
-            "total_plots": total_plots,
-            "farm_avg_csi": farm_avg_csi,
-            "risk_distribution": risk_counts,
-        },
-        "plots": evaluated_plots,
+        "water_budget": alloc["water_budget"],
+        "summary": alloc["summary"],
+        "plots": alloc["plots"],
     }
 
 
-@app.get("/api/region/{region_name}/future-crops")
-def get_future_crops_suitability(region_name: str):
-    """Evaluates next-season crop suitability over the 14-day Open-Meteo weather
+@app.post("/api/clusters/{cluster_id}/logs", status_code=status.HTTP_201_CREATED)
+def save_irrigation_log(cluster_id: int, req: IrrigationLogCreateRequest):
+    """INSERT INTO irrigation_logs to record an Association Officer / Farmer allocation."""
+    cluster = database.get_cluster_by_id(cluster_id)
+    if not cluster:
+        raise HTTPException(status_code=404, detail=f"Farm cluster id={cluster_id} not found.")
 
-    forecast and ranks the Top 5 Recommended Crops from the 15 supported crops.
-    """
-    region = db_manager.get_region_by_name(region_name)
-    if not region:
-        raise HTTPException(
-            status_code=404,
-            detail=f"Farm Cluster '{region_name}' not found.",
-        )
+    log_entry = database.create_irrigation_log(
+        cluster_id=cluster_id,
+        stakeholder_role=req.stakeholder_role,
+        total_water_allocated_liters=req.total_water_allocated_liters,
+        avg_csi=req.avg_csi,
+        plots_served=req.plots_served,
+    )
+    return {"status": "success", "log": log_entry}
+
+
+@app.get("/api/clusters/{cluster_id}/logs")
+def get_cluster_logs(cluster_id: int, limit: int = Query(20, ge=1, le=100)):
+    """SELECT recent allocation history from irrigation_logs for a cluster."""
+    cluster = database.get_cluster_by_id(cluster_id)
+    if not cluster:
+        raise HTTPException(status_code=404, detail=f"Farm cluster id={cluster_id} not found.")
+
+    logs = database.get_logs_by_cluster(cluster_id, limit=limit)
+    return {"status": "success", "cluster_id": cluster_id, "logs": logs}
+
+
+@app.get("/api/clusters/{cluster_id}/future-crops")
+def get_future_crops_suitability(cluster_id: int):
+    """Evaluates 14-day Open-Meteo forecast across all 15 crops and ranks Top 5 suitable crops."""
+    cluster = database.get_cluster_by_id(cluster_id)
+    if not cluster:
+        raise HTTPException(status_code=404, detail=f"Farm cluster id={cluster_id} not found.")
 
     weather = fetch_live_weather_and_soil(
-        latitude=float(region["latitude"]),
-        longitude=float(region["longitude"]),
-        fallback_data=region,
+        latitude=float(cluster["latitude"]),
+        longitude=float(cluster["longitude"]),
     )
 
     forecast_14d = weather.get("future_14d_forecast", [])
@@ -517,17 +677,18 @@ def get_future_crops_suitability(region_name: str):
         sum_future_rain = weather["rainfall_10d"]
         sum_future_et0 = weather["et0_10d"]
 
-    baseline_sm = 0.38 if region["soil_type"] == "Black_Clay" else (0.34 if region["soil_type"] == "Alluvial_Loam" else 0.30)
+    soil_type = cluster["soil_type"]
+    baseline_sm = 0.38 if soil_type == "Black_Clay" else (0.34 if soil_type == "Alluvial_Loam" else 0.30)
     net_bal = sum_future_rain - sum_future_et0
 
     crop_evaluations = []
     crop_registry = ARTIFACTS.get("crop_registry", {})
 
-    for crop_name, traits in crop_registry.items():
-        inf = run_model_inference(
-            crop_type=crop_name,
+    for crop_code, traits in crop_registry.items():
+        inf = run_inference(
+            crop_code=crop_code,
             growth_stage="Mid_Season",
-            soil_type=region["soil_type"],
+            soil_type=soil_type,
             sm_top=baseline_sm,
             sm_root=baseline_sm,
             sm_prof=baseline_sm + 0.04,
@@ -551,27 +712,30 @@ def get_future_crops_suitability(region_name: str):
             reasons.append(f"Sensitive to projected heat (+{avg_future_tmax - traits['temp_max_tol']:.1f}°C excess)")
 
         if traits["crit_sm"] <= baseline_sm:
-            reasons.append(f"Matches soil water capacity ({region['soil_type']})")
+            reasons.append(f"Matches soil water capacity ({soil_type})")
         else:
             reasons.append(f"Requires supplemental irrigation (crit moisture {traits['crit_sm']:.2f})")
 
-        crop_evaluations.append({
-            "crop_type": crop_name,
-            "crop_category": traits["category"],
-            "projected_csi": projected_csi,
-            "suitability_score_pct": suitability_pct,
-            "risk_level": inf["risk_level"],
-            "temp_tolerance": traits["temp_max_tol"],
-            "critical_moisture": traits["crit_sm"],
-            "reasoning": " • ".join(reasons),
-        })
+        crop_evaluations.append(
+            {
+                "crop_code": crop_code,
+                "crop_category": traits["category"],
+                "projected_csi": projected_csi,
+                "suitability_score_pct": suitability_pct,
+                "risk_level": inf["risk_level"],
+                "temp_tolerance": traits["temp_max_tol"],
+                "critical_moisture": traits["crit_sm"],
+                "reasoning": " • ".join(reasons),
+            }
+        )
 
     crop_evaluations.sort(key=lambda x: x["projected_csi"])
 
     return {
         "status": "success",
-        "cluster_name": region_name,
-        "soil_type": region["soil_type"],
+        "cluster_id": cluster["cluster_id"],
+        "cluster_name": cluster["cluster_name"],
+        "soil_type": soil_type,
         "projected_metrics": {
             "avg_future_temp_max": round(avg_future_tmax, 1),
             "sum_future_rainfall_14d": round(sum_future_rain, 1),

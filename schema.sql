@@ -1,58 +1,71 @@
 -- =============================================================================
--- Crop Regional Water Intelligence Database Schema
+-- AgriStress Regional Crop & Water Allocation Database Schema (Pure MySQL)
 -- Database: crop_regional_db
+-- 4 Normalized Tables: crops_master, farm_clusters, farmer_plots, irrigation_logs
 -- =============================================================================
 
-CREATE DATABASE IF NOT EXISTS crop_regional_db
-  CHARACTER SET utf8mb4
-  COLLATE utf8mb4_unicode_ci;
+DROP DATABASE IF EXISTS crop_regional_db;
+
+CREATE DATABASE crop_regional_db
+    CHARACTER SET utf8mb4
+    COLLATE utf8mb4_unicode_ci;
 
 USE crop_regional_db;
 
 -- -----------------------------------------------------------------------------
--- 1. Agricultural Regions Table
+-- 1. Crops Master Table (Exact 15 Crops from crop_stress_artifacts.joblib)
 -- -----------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS regions (
-    id INT AUTO_INCREMENT PRIMARY KEY,
-    region_name VARCHAR(100) NOT NULL UNIQUE,
-    association_name VARCHAR(150) NOT NULL DEFAULT 'Regional Agricultural Association',
-    state VARCHAR(50) NOT NULL,
-    latitude DECIMAL(8, 4) NOT NULL,
-    longitude DECIMAL(8, 4) NOT NULL,
-    soil_type ENUM('Black_Clay', 'Red_Sandy', 'Alluvial_Loam') NOT NULL,
-    available_water_liters DOUBLE NOT NULL DEFAULT 500000.0,
-    -- Fallback/cached weather parameters if live Open-Meteo is unreachable
-    temp_max FLOAT NOT NULL DEFAULT 34.0,
-    temp_min FLOAT NOT NULL DEFAULT 24.0,
-    humidity FLOAT NOT NULL DEFAULT 55.0,
-    wind_speed FLOAT NOT NULL DEFAULT 2.5,
-    solar_radiation FLOAT NOT NULL DEFAULT 18.0,
-    rainfall_10d FLOAT NOT NULL DEFAULT 5.0,
-    et0_10d FLOAT NOT NULL DEFAULT 45.0,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    INDEX idx_region_name (region_name)
+CREATE TABLE crops_master (
+    crop_code VARCHAR(50) PRIMARY KEY,
+    display_name_en VARCHAR(100) NOT NULL,
+    display_name_te VARCHAR(100) NOT NULL,
+    display_name_hi VARCHAR(100) NOT NULL,
+    kc_value DOUBLE NOT NULL CHECK (kc_value > 0),
+    critical_soil_moisture DOUBLE NOT NULL CHECK (critical_soil_moisture > 0 AND critical_soil_moisture <= 1.0),
+    max_temp_tolerance DOUBLE NOT NULL CHECK (max_temp_tolerance > 0)
 ) ENGINE=InnoDB;
 
 -- -----------------------------------------------------------------------------
--- 2. Farmer Plots Table
+-- 2. Farm Clusters Table (Localized AP & Telangana Ayacuts / Canal Commands)
 -- -----------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS region_plots (
-    id INT AUTO_INCREMENT PRIMARY KEY,
-    region_id INT NOT NULL,
-    plot_code VARCHAR(50) NOT NULL,
+CREATE TABLE farm_clusters (
+    cluster_id INT AUTO_INCREMENT PRIMARY KEY,
+    cluster_name VARCHAR(100) UNIQUE NOT NULL,
+    state VARCHAR(50) NOT NULL,
+    latitude DECIMAL(8, 4) NOT NULL,
+    longitude DECIMAL(8, 4) NOT NULL,
+    soil_type VARCHAR(30) NOT NULL CHECK (soil_type IN ('Black_Clay', 'Red_Sandy', 'Alluvial_Loam')),
+    association_water_quota_liters DOUBLE NOT NULL CHECK (association_water_quota_liters > 0)
+) ENGINE=InnoDB;
+
+-- -----------------------------------------------------------------------------
+-- 3. Farmer Plots Table (Individual Fields Mapped to Clusters & Crops)
+-- -----------------------------------------------------------------------------
+CREATE TABLE farmer_plots (
+    plot_id INT AUTO_INCREMENT PRIMARY KEY,
+    cluster_id INT NOT NULL,
     farmer_name VARCHAR(100) NOT NULL,
-    crop_type VARCHAR(50) NOT NULL,
-    growth_stage ENUM('Initial', 'Development', 'Mid_Season', 'Late_Season') NOT NULL DEFAULT 'Mid_Season',
-    area_acres FLOAT NOT NULL DEFAULT 1.5,
-    soil_moisture_top FLOAT NOT NULL DEFAULT 0.35,
-    soil_moisture_root FLOAT NOT NULL DEFAULT 0.38,
-    soil_moisture_prof FLOAT NOT NULL DEFAULT 0.42,
-    prev_soil_moisture_root FLOAT NOT NULL DEFAULT 0.38,
+    crop_code VARCHAR(50) NOT NULL,
+    growth_stage VARCHAR(30) NOT NULL CHECK (growth_stage IN ('Initial', 'Development', 'Mid_Season', 'Late_Season')),
+    area_acres DOUBLE NOT NULL CHECK (area_acres > 0),
+    soil_moisture_top DOUBLE CHECK (soil_moisture_top IS NULL OR (soil_moisture_top >= 0.05 AND soil_moisture_top <= 0.95)),
+    soil_moisture_root DOUBLE CHECK (soil_moisture_root IS NULL OR (soil_moisture_root >= 0.05 AND soil_moisture_root <= 0.95)),
+    soil_moisture_prof DOUBLE CHECK (soil_moisture_prof IS NULL OR (soil_moisture_prof >= 0.05 AND soil_moisture_prof <= 0.95)),
+    prev_soil_moisture_root DOUBLE CHECK (prev_soil_moisture_root IS NULL OR (prev_soil_moisture_root >= 0.05 AND prev_soil_moisture_root <= 0.95)),
+    FOREIGN KEY (cluster_id) REFERENCES farm_clusters(cluster_id) ON DELETE CASCADE,
+    FOREIGN KEY (crop_code) REFERENCES crops_master(crop_code) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+-- -----------------------------------------------------------------------------
+-- 4. Irrigation Allocation Logs Table (Stakeholder Schedule Audit History)
+-- -----------------------------------------------------------------------------
+CREATE TABLE irrigation_logs (
+    log_id INT AUTO_INCREMENT PRIMARY KEY,
+    cluster_id INT NOT NULL,
+    stakeholder_role VARCHAR(40) NOT NULL,
+    total_water_allocated_liters DOUBLE NOT NULL CHECK (total_water_allocated_liters >= 0),
+    avg_csi DOUBLE NOT NULL CHECK (avg_csi >= 0.0 AND avg_csi <= 1.0),
+    plots_served INT NOT NULL CHECK (plots_served >= 0),
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    FOREIGN KEY (region_id) REFERENCES regions(id) ON DELETE CASCADE,
-    UNIQUE KEY uq_region_plot (region_id, plot_code),
-    INDEX idx_crop_type (crop_type),
-    INDEX idx_growth_stage (growth_stage)
+    FOREIGN KEY (cluster_id) REFERENCES farm_clusters(cluster_id) ON DELETE CASCADE
 ) ENGINE=InnoDB;

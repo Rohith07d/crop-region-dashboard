@@ -12,11 +12,11 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@400;600;700;800&family=Noto+Sans+Telugu:wght@400;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/style.css?v=3.9">
+  <link rel="stylesheet" href="/static/style.css?v=4.0">
   <!-- Chart.js CDN -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <!-- Multi-Language Translation Dictionary -->
-  <script src="/static/translations.js?v=3.9"></script>
+  <script src="/static/translations.js?v=4.0"></script>
 </head>
 <body>
 
@@ -97,16 +97,16 @@
           <label for="clusterSelect" data-i18n="nav.cluster_label">Farm Cluster:</label>
           <select id="clusterSelect" class="select-input cluster-select">
             <optgroup label="📍 Telangana" data-i18n-optgroup="Telangana">
-              <option value="Shadnagar Ayacut Cluster" selected>Shadnagar Ayacut Cluster (Red Sandy)</option>
-              <option value="Miryalaguda Canal Command">Miryalaguda Canal Command (Black Clay)</option>
-              <option value="Bodhan Nizamsagar Block">Bodhan Nizamsagar Block (Black Clay)</option>
-              <option value="Siddipet Komaticheruvu Farms">Siddipet Komaticheruvu Farms (Red Sandy)</option>
+              <option value="1" selected>Shadnagar Ayacut Cluster (Red Sandy)</option>
+              <option value="2">Miryalaguda Canal Command (Black Clay)</option>
+              <option value="3">Bodhan Nizamsagar Block (Black Clay)</option>
+              <option value="4">Siddipet Komaticheruvu Farms (Red Sandy)</option>
             </optgroup>
             <optgroup label="📍 Andhra Pradesh" data-i18n-optgroup="Andhra Pradesh">
-              <option value="Tenali Western Canal Block">Tenali Western Canal Block (Alluvial Loam)</option>
-              <option value="Anantapur Tadipatri Drip Zone">Anantapur Tadipatri Drip Zone (Red Sandy)</option>
-              <option value="Bhimavaram Godavari Delta Block">Bhimavaram Godavari Delta Block (Alluvial Loam)</option>
-              <option value="Nandyal KC Canal Ayacut">Nandyal KC Canal Ayacut (Black Clay)</option>
+              <option value="5">Tenali Western Canal Block (Alluvial Loam)</option>
+              <option value="6">Anantapur Tadipatri Drip Zone (Red Sandy)</option>
+              <option value="7">Bhimavaram Godavari Delta Block (Alluvial Loam)</option>
+              <option value="8">Nandyal KC Canal Ayacut (Black Clay)</option>
             </optgroup>
           </select>
         </div>
@@ -238,15 +238,42 @@
          CORE SECTION: Interactive Farmer Water & Field Planner
          ===================================================================== -->
     <section class="dashboard-section">
-      <div class="section-header">
-        <div class="section-title-wrap">
-          <span class="section-num" data-i18n="planner.section_num">01</span>
-          <h2 data-i18n="planner.section_title">Interactive Farmer Water & Field Planner</h2>
+      <div class="section-header section-header-row">
+        <div>
+          <div class="section-title-wrap">
+            <span class="section-num" data-i18n="planner.section_num">01</span>
+            <h2 data-i18n="planner.section_title">Interactive Farmer Water & Field Planner</h2>
+          </div>
+          <p class="section-desc" data-i18n="planner.section_desc">Adjust your available irrigation water volume and configure your field plots to simulate real-time FAO-56 stress and optimal distribution.</p>
         </div>
-        <p class="section-desc" data-i18n="planner.section_desc">Adjust your available irrigation water volume and configure your field plots to simulate real-time FAO-56 stress and optimal distribution.</p>
+
+        <!-- Dual Stakeholder Mode Switcher -->
+        <div class="role-switcher-pill" id="stakeholderRoleSwitcher">
+          <button type="button" id="roleFarmerBtn" class="role-btn active" data-role="Farmer">
+            <span>🧑‍🌾</span> <span data-i18n="planner.role_farmer">Individual Farmer Mode</span>
+          </button>
+          <button type="button" id="roleOfficerBtn" class="role-btn" data-role="Association_Officer">
+            <span>🏛️</span> <span data-i18n="planner.role_officer">Association Officer Mode</span>
+          </button>
+        </div>
       </div>
 
       <div class="planner-card">
+        <!-- Association Officer Quota & Save Schedule Bar (visible in Association Officer Mode) -->
+        <div id="officerQuotaStrip" class="officer-quota-strip" style="display: none;">
+          <div class="officer-quota-info">
+            <span class="officer-quota-badge" data-i18n="planner.role_officer">Association Officer Mode</span>
+            <span style="font-size: 13px; font-weight: 600;" data-i18n="planner.canal_quota_label">Association Canal Quota:</span>
+            <span id="officerQuotaValue" class="officer-quota-value">— L</span>
+            <button type="button" id="useQuotaBtn" class="btn btn-secondary btn-sm">
+              <span>💧</span> <span data-i18n="planner.use_quota_btn">Use Cluster Canal Quota</span>
+            </button>
+          </div>
+          <button type="button" id="saveScheduleBtn" class="btn btn-primary btn-sm">
+            <span>💾</span> <span data-i18n="planner.save_schedule_btn">Save Allocation Schedule</span>
+          </button>
+        </div>
+
         <!-- Top Controls: Available Water Supply and Source -->
         <div class="planner-controls-grid">
           <!-- Water Supply Input & Slider -->
@@ -324,14 +351,16 @@
                 <thead>
                   <tr>
                     <th data-i18n="planner.th_plot_id">Plot ID</th>
+                    <th data-i18n="planner.th_farmer_name">Farmer Name</th>
                     <th data-i18n="planner.th_crop">Crop Type</th>
                     <th data-i18n="planner.th_stage">Growth Stage</th>
                     <th data-i18n="planner.th_area">Area (Acres)</th>
+                    <th data-i18n="planner.th_moisture">Root Moisture</th>
                     <th style="text-align: center;" data-i18n="planner.th_action">Action</th>
                   </tr>
                 </thead>
                 <tbody id="farmerFieldsConfigTbody">
-                  <!-- Populated dynamically with interactive editable rows -->
+                  <!-- Populated dynamically with interactive editable MySQL rows -->
                 </tbody>
               </table>
             </div>
@@ -347,6 +376,7 @@
               <tr>
                 <th data-i18n="planner.th_res_priority">Priority</th>
                 <th data-i18n="planner.th_res_field">Field ID</th>
+                <th data-i18n="planner.th_farmer_name">Farmer Name</th>
                 <th data-i18n="planner.th_res_crop">Crop Type</th>
                 <th data-i18n="planner.th_res_stage">Stage</th>
                 <th data-i18n="planner.th_res_area">Area</th>
@@ -362,7 +392,7 @@
             </thead>
             <tbody id="allocationResultsTbody">
               <tr>
-                <td colspan="13" class="table-loading" data-i18n="planner.loading_sim">Loading simulation...</td>
+                <td colspan="14" class="table-loading" data-i18n="planner.loading_sim">Loading simulation...</td>
               </tr>
             </tbody>
           </table>
@@ -430,6 +460,33 @@
           </div>
         </div>
       </div>
+
+      <!-- Association Officer Irrigation Schedule Logs Card -->
+      <div id="associationLogsCard" class="logs-card" style="display: none;">
+        <div class="logs-header">
+          <div>
+            <h3 data-i18n="planner.logs_title">Association Irrigation Allocation History (MySQL Logs)</h3>
+            <span class="chart-subtitle" data-i18n="planner.logs_sub">Audit trail of saved canal & cluster water distributions</span>
+          </div>
+        </div>
+        <div class="table-responsive">
+          <table class="data-table" id="irrigationLogsTable">
+            <thead>
+              <tr>
+                <th data-i18n="planner.th_log_id">Log #</th>
+                <th data-i18n="planner.th_log_time">Saved At</th>
+                <th data-i18n="planner.th_log_role">Stakeholder Role</th>
+                <th data-i18n="planner.th_log_water">Water Allocated</th>
+                <th data-i18n="planner.th_log_csi">Avg CSI</th>
+                <th data-i18n="planner.th_log_plots">Plots Served</th>
+              </tr>
+            </thead>
+            <tbody id="irrigationLogsTbody">
+              <tr><td colspan="6" style="text-align:center; padding:12px;">—</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
     </section>
 
     <!-- SECTION 2: 14-Day Weather Forecast & Future Crop Suitability -->
@@ -495,6 +552,53 @@
     </div>
   </div>
 
+  <!-- Add / Edit Farmer Plot Modal (MySQL CRUD) -->
+  <div id="plotCrudModal" class="cluster-modal-backdrop" style="display: none;">
+    <div class="plot-modal-dialog">
+      <div class="cluster-modal-header">
+        <div>
+          <h3 id="plotModalTitle" data-i18n="planner.modal_add_plot">Add New Farmer Plot (MySQL)</h3>
+        </div>
+        <button id="closePlotModalBtn" class="modal-close-btn" title="Close">&times;</button>
+      </div>
+
+      <form id="plotCrudForm">
+        <input type="hidden" id="editPlotIdInput" value="" />
+        <div class="form-grid">
+          <div class="form-group full-width">
+            <label for="plotFarmerNameInput" data-i18n="planner.lbl_farmer_name">Farmer Name</label>
+            <input type="text" id="plotFarmerNameInput" class="form-input" required maxlength="100" placeholder="e.g. K. Venkataiah" />
+          </div>
+
+          <div class="form-group">
+            <label for="plotCropSelect" data-i18n="planner.lbl_crop_type">Crop Type (15 Supported)</label>
+            <select id="plotCropSelect" class="form-input" required></select>
+          </div>
+
+          <div class="form-group">
+            <label for="plotStageSelect" data-i18n="planner.lbl_growth_stage">Growth Stage</label>
+            <select id="plotStageSelect" class="form-input" required></select>
+          </div>
+
+          <div class="form-group">
+            <label for="plotAreaInput" data-i18n="planner.lbl_area_acres">Area (Acres)</label>
+            <input type="number" id="plotAreaInput" class="form-input" min="0.1" max="100" step="0.1" value="2.0" required />
+          </div>
+
+          <div class="form-group">
+            <label for="plotMoistureInput" data-i18n="planner.lbl_soil_moisture">Root Soil Moisture (0.05 - 0.95)</label>
+            <input type="number" id="plotMoistureInput" class="form-input" min="0.05" max="0.95" step="0.01" value="0.35" required />
+          </div>
+        </div>
+
+        <div class="modal-actions">
+          <button type="button" id="cancelPlotModalBtn" class="btn btn-secondary" data-i18n="planner.btn_cancel">Cancel</button>
+          <button type="submit" id="savePlotSubmitBtn" class="btn btn-primary" data-i18n="planner.btn_save_plot">Save Plot to MySQL</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- Notification Toast -->
   <div id="toast" class="toast"></div>
 
@@ -502,6 +606,6 @@
     <p data-i18n="meta.footer">AgriStress Farmer Water & Crop Allocator • Powered by Open-Meteo High-Resolution Satellite Feed & FAO-56 Agronomic Random Forest</p>
   </footer>
 
-  <script src="/static/app.js?v=3.9"></script>
+  <script src="/static/app.js?v=4.0"></script>
 </body>
 </html>

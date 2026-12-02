@@ -5,20 +5,20 @@
    - Moss / Sage Forest:  #4C543D
    - Muted Sage Green:    #A4B092
    - Warm Oat Cream:      #EAE5D9
-   - Elevated Cards:      #F4F1E8 / #FFFFFF
+   - Elevated Cards:      #F6F3EC
    ========================================================================== */
 
 :root {
   --bg-page: #EAE5D9;
-  --bg-card: #F4F1E8;
-  --bg-card-elevated: #FFFFFF;
+  --bg-card: #F6F3EC;
+  --bg-card-elevated: #F6F3EC;
   --border-muted: #A4B092;
   --border-dark: #312C18;
 
   --text-main: #312C18;
   --text-muted: #57523F;
   --text-faint: #7A745E;
-  --text-inverted: #F4F1E8;
+  --text-inverted: #F6F3EC;
 
   --primary-dark: #312C18;
   --accent-forest: #4C543D;
@@ -1395,6 +1395,173 @@ body {
 
 .btn-lang-primary:hover {
   background: var(--accent-forest-hover);
+}
+
+/* =========================================================================
+   Dual Stakeholder Mode Switcher & Association Officer Controls
+   ========================================================================= */
+.section-header-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.role-switcher-pill {
+  display: inline-flex;
+  background: var(--bg-page);
+  border: 1px solid var(--border-muted);
+  border-radius: var(--radius-md);
+  padding: 4px;
+  gap: 4px;
+  box-shadow: var(--shadow-sm);
+}
+
+.role-btn {
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 700;
+  padding: 7px 14px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: all 0.2s ease;
+  font-family: inherit;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.role-btn:hover {
+  color: var(--text-main);
+  background: rgba(164, 176, 146, 0.2);
+}
+
+.role-btn.active {
+  background: var(--accent-forest);
+  color: #FFFFFF;
+  box-shadow: 0 2px 6px rgba(49, 44, 24, 0.2);
+}
+
+.officer-quota-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  background: rgba(164, 176, 146, 0.22);
+  border: 1px solid var(--border-muted);
+  border-radius: var(--radius-md);
+  padding: 12px 16px;
+  margin-bottom: 14px;
+}
+
+.officer-quota-info {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.officer-quota-badge {
+  background: var(--primary-dark);
+  color: #F6F3EC;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: var(--radius-sm);
+}
+
+.officer-quota-value {
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--accent-forest);
+}
+
+.logs-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border-muted);
+  border-radius: var(--radius-lg);
+  padding: 18px 20px;
+  box-shadow: var(--shadow-sm);
+  margin-top: 14px;
+}
+
+.logs-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.logs-header h3 {
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--text-main);
+}
+
+/* =========================================================================
+   Add / Edit Farmer Plot Modal
+   ========================================================================= */
+.plot-modal-dialog {
+  background: var(--bg-card);
+  border: 2px solid var(--border-muted);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  max-width: 520px;
+  width: 100%;
+  padding: 24px;
+  animation: welcomeFadeIn 0.2s ease;
+}
+
+.form-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin-top: 16px;
+}
+
+.form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.form-group.full-width {
+  grid-column: 1 / -1;
+}
+
+.form-group label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.form-input {
+  background: #FFFFFF;
+  border: 1px solid var(--border-muted);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+  font-size: 13px;
+  color: var(--text-main);
+  font-family: inherit;
+  outline: none;
+}
+
+.form-input:focus {
+  border-color: var(--accent-forest);
+  box-shadow: 0 0 0 2px rgba(76, 84, 61, 0.15);
+}
+
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 20px;
 }
 
 /* Toast */

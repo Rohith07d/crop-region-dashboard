@@ -1,83 +1,64 @@
-# Regional Crop & Water Intelligence Web Application
+# AgriStress — Regional Farmer & Association Water Allocation Tool
 
-A regional agricultural monitoring, stress prediction, and water allocation system powered by **FastAPI**, **Scikit-Learn ML Models**, **Open-Meteo Live High-Resolution Satellite & Weather Feed (ECMWF 11km Grid)**, **MySQL / Persistent SQLite Store**, and **Vanilla HTML/CSS/JavaScript with Chart.js**.
+A pure **MySQL + FastAPI + Vanilla HTML/CSS/JS** agronomic web application powered by **Open-Meteo Live Satellite Weather & Soil Moisture (11km ECMWF Grid)**, **Dual FAO-56 Random Forest ML Models**, **Full Field CRUD**, **Dual Stakeholder Workflows**, and **Multi-Language Support (English, తెలుగు, हिन्दी)**.
 
 ---
 
 ## 🌟 Key Features
 
-1. **Expanded National Agricultural Database (12 Agro-Climatic Regions & Associations)**
-   - Covers 8 major farming states across India with real agricultural associations and collectives:
-     - **Telangana**: Nizamabad Basin (*Paddy & Turmeric Assoc*), Warangal Uplands (*Kakatiya Cotton & Chilli Union*), Karimnagar Canal Zone (*Lower Manair Canal Users Assoc*).
-     - **Andhra Pradesh**: Guntur Delta (*Guntur Mirchi & Cotton Collective*).
-     - **Maharashtra**: Vidarbha Black Soil Belt (*Vidarbha Cotton & Soybean Collective*), Nashik Horticulture Zone (*Nashik District Horticulture & Export Co-op*).
-     - **Punjab**: Malwa Granary (*Punjab Progressive Paddy & Maize Growers Forum*).
-     - **Karnataka**: Dharwad-Belagavi Agri Belt (*North Karnataka Pulses & Oilseed Federation*), Mysuru-Mandya Canal Belt (*Cauvery Basin Ryot Sangha*).
-     - **Gujarat**: Saurashtra Groundnut Hub (*Saurashtra Oilseed & Cash Crop Co-op*).
-     - **Tamil Nadu**: Cauvery Delta (*Thanjavur Cauvery Delta Paddy Farmers Forum*).
-     - **Rajasthan**: Marwar Arid Region (*Thar Drought-Resilient Crop Producers Alliance*).
-   - Allows farmers, agronomists, and cooperatives to filter by **State/Zone** and register new association regions dynamically (`POST /api/regions`).
+1. **Pure MySQL 4-Table Normalized Architecture (`schema.sql` & `database.py`)**
+   - Uses `mysql-connector-python` directly with clean parameterized SQL queries (`%s` placeholders, explicit commits and closes) — zero ORMs, zero SQLite.
+   - **4 Normalized Tables**:
+     - `crops_master`: Exact 15 crops from `crop_stress_artifacts.joblib` with localized English, Telugu, and Hindi display names plus `kc_value`, `critical_soil_moisture`, and `max_temp_tolerance`.
+     - `farm_clusters`: 8 localized Telangana & Andhra Pradesh village/ayacut farm clusters with GPS coordinates, soil classification (`Black_Clay`, `Red_Sandy`, `Alluvial_Loam`), and `association_water_quota_liters`.
+     - `farmer_plots`: Farmer plot records linked via foreign keys to `farm_clusters` and `crops_master`.
+     - `irrigation_logs`: Audit log table recording stakeholder allocation schedules (`stakeholder_role`, `total_water_allocated_liters`, `avg_csi`, `plots_served`, `created_at`).
 
-2. **Live Data Accuracy & Region-Specificity Verification Inspector**
-   - Independent verification audit modal and endpoint (`GET /api/region/{region_name}/verify-weather`).
-   - Displays exact target GPS coordinates, matched 11km ECMWF grid cell, terrain elevation (m AMSL), and query latency (ms).
-   - Direct verification link to the live Open-Meteo REST API JSON payload for full source-of-truth transparency.
-   - **Cross-Region Specificity Contrast Matrix**: Compares live measurements (temperature, humidity, precipitation, and 3-layer satellite soil moisture) against contrasting Indian climates simultaneously, proving authentic localized data.
+2. **Localized AP & Telangana Farm Clusters (8 Ayacut Blocks)**
+   - **Telangana**: Shadnagar Ayacut Cluster, Miryalaguda Canal Command, Bodhan Nizamsagar Block, Siddipet Komaticheruvu Farms.
+   - **Andhra Pradesh**: Tenali Western Canal Block, Anantapur Tadipatri Drip Zone, Bhimavaram Godavari Delta Block, Nandyal KC Canal Ayacut.
 
-3. **Physiological Crop Stress (FAO-56) & Water Allocation**
-   - Blends mesoscale satellite soil moisture (60%) with farmer microplot baseline moisture (40%).
-   - Generates 25 agronomic features (Vapor Pressure Deficit, heat excess, moisture margin, net water balance, stage encoding, soil type one-hot).
-   - Random Forest Regressor predicts Crop Stress Index ($\text{CSI} \in [0.0, 1.0]$) and Random Forest Classifier assigns physiological risk (`Low`, `Moderate`, `High`, `Critical`).
-   - Prioritizes irrigation water using:
-     $$\text{Priority Score} = 100 \times (0.70 \times \text{CSI} + 0.30 \times \text{Stage Weight})$$
-   - Optimally divides regional water reservoir across farmer plots while respecting conservation of water.
+3. **Dual Stakeholder Workflows**
+   - **Individual Farmer Mode**: Enter/slide custom borewell or pond water supply (Liters), add/edit/delete field plots (`POST`, `PUT`, `DELETE`), and simulate live stress & prioritized irrigation distribution.
+   - **Association Officer Mode**: View full village ayacut cluster ledgers, apply the cluster's canal water quota, and click **Save Allocation Schedule** (`POST /api/clusters/{cluster_id}/logs`) to maintain an auditable MySQL schedule log.
 
-4. **14-Day Climate Forecast & Next-Season Crop Suitability**
-   - Extracts 14-day daily projections from Open-Meteo.
-   - Evaluates all 15 supported crops in `crop_stress_artifacts.joblib` under projected heat and drought demand.
-   - Ranks the Top 5 recommended crops with agronomic rationales.
+4. **Multi-Language Accessibility (English, తెలుగు, हिन्दी)**
+   - First-visit Pre-Dashboard Language Selection welcome screen (`localStorage`) plus compact navbar switcher (`EN | తెలుగు | हिन्दी`).
+   - Dynamically translates all UI headers, KPIs, all 15 crop names, soil types, growth stages, risk levels, stress driver explanations, and Chart.js visualizations while keeping backend ML/API keys strictly in English.
 
-5. **Zero-Build Vanilla Frontend**
-   - Clean, modern, responsive agricultural dark theme.
-   - Top Bar: State Filter, Region & Association selector, Live Open-Meteo status pill with latency telemetry, and "Verify Live Data" button.
-   - Section 1: 4 KPI summary cards, Risk Donut Chart, and Water Allocation vs Area Bar Chart.
-   - Section 2: Farmer Plot Ledger with priority ranking, risk badges, and interactive "+ Register New Plot" modal.
-   - Section 3: 14-Day Forecast Dual-Axis Chart (Temp, Rain, ET0) and 5 Future Crop Recommendation Cards.
+5. **Earthy Agrarian Theme**
+   - Styled with `#312C18` (Deep Olive Charcoal), `#4C543D` (Moss Forest), `#A4B092` (Muted Sage Green), `#EAE5D9` (Oat Cream), and `#F6F3EC` (Elevated Cards).
 
 ---
 
 ## 🚀 Quickstart
 
-### 1. Requirements & Setup
-Ensure dependencies are installed:
+### 1. Install Dependencies
 ```bash
 cd /Users/rohith/crop-region-dashboard
 pip install -r requirements.txt mysql-connector-python pytest
 ```
 
-### 2. Configure Database (`.env`)
-By default, the application connects to MySQL using settings in `.env`:
+### 2. Configure MySQL (`.env`)
+Ensure MySQL is running locally (`127.0.0.1:3306`) and configure `.env`:
 ```env
 DB_HOST=127.0.0.1
 DB_PORT=3306
 DB_USER=root
-DB_PASSWORD=your_password
+DB_PASSWORD=YourNewPassword123
 DB_NAME=crop_regional_db
 ```
-- If your MySQL instance is running and credentials match, it uses MySQL.
-- If MySQL credentials are not yet configured, the application **automatically uses the built-in persistent local store (`crop_regional_db.sqlite`)**, ensuring zero downtime or startup failures.
 
-To explicitly seed your MySQL database:
+### 3. Build Schema & Seed MySQL Database
 ```bash
 python3 seed_data.py
 ```
 
-### 3. Start the Web Application
+### 4. Start the Application
 ```bash
-uvicorn app:app --host 127.0.0.1 --port 8000 --reload
+uvicorn app:app --host 0.0.0.0 --port 8000 --reload
 ```
-Open your browser at:
-👉 **`http://127.0.0.1:8000/`**
+Open **`http://localhost:8000/`** in your browser.
 
 ---
 
@@ -85,18 +66,20 @@ Open your browser at:
 
 | Method | Endpoint | Description |
 |---|---|---|
-| `GET` | `/` | Serves the single-page agricultural dashboard |
-| `GET` | `/api/regions` | Returns registered regions with optional `?state=` filter and state list |
-| `POST` | `/api/regions` | Registers a new region & farmer association with coordinates and quota |
-| `GET` | `/api/region/{region_name}/dashboard` | Real-time weather, blended soil moisture, stress predictions & water allocations |
-| `GET` | `/api/region/{region_name}/verify-weather` | Live data audit, elevation, direct API URL, and cross-state specificity contrast |
-| `POST` | `/api/region/{region_name}/plots` | Adds a new farmer plot to the region and recalculates allocations |
-| `GET` | `/api/region/{region_name}/future-crops` | Evaluates 14-day Open-Meteo weather forecast and ranks Top 5 future crops |
+| `GET` | `/` | Serves the vanilla HTML/CSS/JS dashboard |
+| `GET` | `/api/clusters` | `SELECT` AP & Telangana farm clusters (`?state=` optional) & 15 crops |
+| `GET` | `/api/clusters/{cluster_id}/dashboard` | `JOIN farmer_plots` + `crops_master`, live Open-Meteo weather & ML allocation |
+| `POST` | `/api/clusters/{cluster_id}/plots` | `INSERT INTO farmer_plots` |
+| `PUT` | `/api/plots/{plot_id}` | `UPDATE farmer_plots` |
+| `DELETE` | `/api/plots/{plot_id}` | `DELETE FROM farmer_plots` |
+| `POST` | `/api/simulate-allocation` | Live Open-Meteo + 25-feature ML inference for Farmer or Association Officer |
+| `POST` | `/api/clusters/{cluster_id}/logs` | `INSERT INTO irrigation_logs` |
+| `GET` | `/api/clusters/{cluster_id}/logs` | `SELECT` recent allocation logs for a cluster |
+| `GET` | `/api/clusters/{cluster_id}/future-crops` | Evaluates 14-day forecast across all 15 crops and ranks Top 5 |
 
 ---
 
 ## 🧪 Automated Testing
-Run the test suite verifying all endpoints, weather integration, and ML boundaries:
 ```bash
-pytest test_app.py -v
+python3 -m pytest test_app.py -v
 ```

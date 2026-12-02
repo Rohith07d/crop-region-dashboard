@@ -1,251 +1,283 @@
+"""
+Seeds the pure MySQL database `crop_regional_db` by executing `schema.sql`
+and inserting:
+1. All 15 crops from `crop_stress_artifacts.joblib` into `crops_master`
+2. 8 localized AP & Telangana farm clusters into `farm_clusters`
+3. 4-5 realistic farmer plots per cluster into `farmer_plots`
+4. Sample irrigation schedule logs into `irrigation_logs`
+"""
+
 import os
-import sys
-import mysql.connector
-from mysql.connector import errorcode
+import joblib
+from database import get_connection, DB_HOST, DB_PORT, DB_USER, DB_NAME
 
-# Load environment variables from .env if present
-def load_env(env_path=".env"):
-    if os.path.exists(env_path):
-        with open(env_path) as f:
-            for line in f:
-                line = line.strip()
-                if line and not line.startswith("#") and "=" in line:
-                    key, val = line.split("=", 1)
-                    os.environ.setdefault(key.strip(), val.strip().strip('"').strip("'"))
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+SCHEMA_PATH = os.path.join(BASE_DIR, "schema.sql")
+ARTIFACT_PATH = os.path.join(BASE_DIR, "crop_stress_artifacts.joblib")
 
-load_env()
-
-DB_HOST = os.getenv("DB_HOST", "127.0.0.1")
-DB_PORT = int(os.getenv("DB_PORT", "3306"))
-DB_USER = os.getenv("DB_USER", "root")
-DB_PASSWORD = os.getenv("DB_PASSWORD", "")
-DB_NAME = os.getenv("DB_NAME", "crop_regional_db")
-
-# -----------------------------------------------------------------------------
-# Localized AP & Telangana Farm Clusters (Village / Ayacut / Canal Commands)
-# Coordinates and Soil Types match local agronomic realities
-# -----------------------------------------------------------------------------
-REGIONS_DATA = [
-    # --- TELANGANA FARM CLUSTERS ---
-    {
-        "region_name": "Shadnagar Ayacut Cluster",
-        "association_name": "Shadnagar Red Soil Farmers Ayacut Union",
-        "state": "Telangana",
-        "latitude": 17.07,
-        "longitude": 78.21,
-        "soil_type": "Red_Sandy",
-        "available_water_liters": 150000.0,
-        "temp_max": 33.0, "temp_min": 21.0, "humidity": 55.0, "wind_speed": 2.8,
-        "solar_radiation": 18.5, "rainfall_10d": 5.0, "et0_10d": 44.0
-    },
-    {
-        "region_name": "Miryalaguda Canal Command",
-        "association_name": "Nagarjuna Sagar Left Canal Farmers Society",
-        "state": "Telangana",
-        "latitude": 16.87,
-        "longitude": 79.56,
-        "soil_type": "Black_Clay",
-        "available_water_liters": 250000.0,
-        "temp_max": 34.5, "temp_min": 22.0, "humidity": 58.0, "wind_speed": 2.6,
-        "solar_radiation": 19.0, "rainfall_10d": 8.0, "et0_10d": 46.0
-    },
-    {
-        "region_name": "Bodhan Nizamsagar Block",
-        "association_name": "Nizamsagar Distributary Ayacut Committee",
-        "state": "Telangana",
-        "latitude": 18.66,
-        "longitude": 77.88,
-        "soil_type": "Black_Clay",
-        "available_water_liters": 200000.0,
-        "temp_max": 33.8, "temp_min": 21.2, "humidity": 60.0, "wind_speed": 2.5,
-        "solar_radiation": 18.2, "rainfall_10d": 10.0, "et0_10d": 43.0
-    },
-    {
-        "region_name": "Siddipet Komaticheruvu Farms",
-        "association_name": "Komaticheruvu Tank Irrigation Collective",
-        "state": "Telangana",
-        "latitude": 18.10,
-        "longitude": 78.85,
-        "soil_type": "Red_Sandy",
-        "available_water_liters": 120000.0,
-        "temp_max": 34.0, "temp_min": 21.5, "humidity": 52.0, "wind_speed": 2.7,
-        "solar_radiation": 18.6, "rainfall_10d": 4.0, "et0_10d": 45.0
-    },
-
-    # --- ANDHRA PRADESH FARM CLUSTERS ---
-    {
-        "region_name": "Tenali Western Canal Block",
-        "association_name": "Krishna Western Delta Water Users Association",
-        "state": "Andhra Pradesh",
-        "latitude": 16.24,
-        "longitude": 80.64,
-        "soil_type": "Alluvial_Loam",
-        "available_water_liters": 280000.0,
-        "temp_max": 34.2, "temp_min": 24.0, "humidity": 68.0, "wind_speed": 3.2,
-        "solar_radiation": 19.1, "rainfall_10d": 15.0, "et0_10d": 44.0
-    },
-    {
-        "region_name": "Anantapur Tadipatri Drip Zone",
-        "association_name": "Tadipatri Micro-Irrigation Growers Federation",
-        "state": "Andhra Pradesh",
-        "latitude": 14.91,
-        "longitude": 78.01,
-        "soil_type": "Red_Sandy",
-        "available_water_liters": 100000.0,
-        "temp_max": 36.5, "temp_min": 23.0, "humidity": 42.0, "wind_speed": 3.4,
-        "solar_radiation": 20.2, "rainfall_10d": 2.0, "et0_10d": 52.0
-    },
-    {
-        "region_name": "Bhimavaram Godavari Delta Block",
-        "association_name": "Godavari Western Canal Ayacut Council",
-        "state": "Andhra Pradesh",
-        "latitude": 16.54,
-        "longitude": 81.52,
-        "soil_type": "Alluvial_Loam",
-        "available_water_liters": 300000.0,
-        "temp_max": 33.5, "temp_min": 24.5, "humidity": 72.0, "wind_speed": 3.0,
-        "solar_radiation": 18.5, "rainfall_10d": 20.0, "et0_10d": 40.0
-    },
-    {
-        "region_name": "Nandyal KC Canal Ayacut",
-        "association_name": "Kurnool-Cuddapah Canal Farmers Union",
-        "state": "Andhra Pradesh",
-        "latitude": 15.48,
-        "longitude": 78.48,
-        "soil_type": "Black_Clay",
-        "available_water_liters": 180000.0,
-        "temp_max": 35.2, "temp_min": 22.8, "humidity": 50.0, "wind_speed": 2.9,
-        "solar_radiation": 19.5, "rainfall_10d": 6.0, "et0_10d": 48.0
-    }
-]
-
-# -----------------------------------------------------------------------------
-# Realistic Pre-Populated Farmer Plots (3-4 plots per cluster)
-# Strictly uses ONLY the 15 supported crops, valid stages, and realistic baselines
-# -----------------------------------------------------------------------------
-PLOTS_DATA = {
-    "Shadnagar Ayacut Cluster": [
-        {"plot_code": "SHD-P01", "farmer_name": "K. Venkataiah", "crop_type": "Cotton", "growth_stage": "Mid_Season", "area_acres": 2.5, "sm_top": 0.32, "sm_root": 0.35, "sm_prof": 0.40, "prev_sm": 0.34},
-        {"plot_code": "SHD-P02", "farmer_name": "M. Laxmi Bai", "crop_type": "Maize", "growth_stage": "Development", "area_acres": 1.5, "sm_top": 0.35, "sm_root": 0.38, "sm_prof": 0.42, "prev_sm": 0.37},
-        {"plot_code": "SHD-P03", "farmer_name": "P. Srinivas", "crop_type": "Groundnut", "growth_stage": "Mid_Season", "area_acres": 2.0, "sm_top": 0.30, "sm_root": 0.34, "sm_prof": 0.39, "prev_sm": 0.32},
-        {"plot_code": "SHD-P04", "farmer_name": "G. Chandrasekhar", "crop_type": "Dragon_Fruit", "growth_stage": "Initial", "area_acres": 1.0, "sm_top": 0.28, "sm_root": 0.31, "sm_prof": 0.36, "prev_sm": 0.29},
-    ],
-    "Miryalaguda Canal Command": [
-        {"plot_code": "MRG-P01", "farmer_name": "V. Ramachandra Reddy", "crop_type": "Rice", "growth_stage": "Mid_Season", "area_acres": 3.0, "sm_top": 0.44, "sm_root": 0.48, "sm_prof": 0.52, "prev_sm": 0.46},
-        {"plot_code": "MRG-P02", "farmer_name": "B. Yadagiri", "crop_type": "Cotton", "growth_stage": "Mid_Season", "area_acres": 2.5, "sm_top": 0.36, "sm_root": 0.39, "sm_prof": 0.44, "prev_sm": 0.38},
-        {"plot_code": "MRG-P03", "farmer_name": "T. Anjamma", "crop_type": "Soybean", "growth_stage": "Development", "area_acres": 2.0, "sm_top": 0.38, "sm_root": 0.41, "sm_prof": 0.45, "prev_sm": 0.40},
-    ],
-    "Bodhan Nizamsagar Block": [
-        {"plot_code": "BDH-P01", "farmer_name": "S. Rajeshwar", "crop_type": "Turmeric", "growth_stage": "Mid_Season", "area_acres": 2.2, "sm_top": 0.40, "sm_root": 0.43, "sm_prof": 0.47, "prev_sm": 0.42},
-        {"plot_code": "BDH-P02", "farmer_name": "K. Govind Rao", "crop_type": "Rice", "growth_stage": "Development", "area_acres": 3.5, "sm_top": 0.46, "sm_root": 0.50, "sm_prof": 0.54, "prev_sm": 0.48},
-        {"plot_code": "BDH-P03", "farmer_name": "D. Shankar", "crop_type": "Soybean", "growth_stage": "Late_Season", "area_acres": 2.0, "sm_top": 0.35, "sm_root": 0.38, "sm_prof": 0.42, "prev_sm": 0.37},
-    ],
-    "Siddipet Komaticheruvu Farms": [
-        {"plot_code": "SDP-P01", "farmer_name": "E. Prabhakar", "crop_type": "Maize", "growth_stage": "Mid_Season", "area_acres": 2.0, "sm_top": 0.34, "sm_root": 0.37, "sm_prof": 0.42, "prev_sm": 0.36},
-        {"plot_code": "SDP-P02", "farmer_name": "N. Sravanthi", "crop_type": "Chilli_Export", "growth_stage": "Development", "area_acres": 1.5, "sm_top": 0.36, "sm_root": 0.39, "sm_prof": 0.44, "prev_sm": 0.38},
-        {"plot_code": "SDP-P03", "farmer_name": "J. Mallesham", "crop_type": "Pomegranate", "growth_stage": "Initial", "area_acres": 2.5, "sm_top": 0.30, "sm_root": 0.33, "sm_prof": 0.38, "prev_sm": 0.32},
-    ],
-    "Tenali Western Canal Block": [
-        {"plot_code": "TNL-P01", "farmer_name": "Ch. Nageswara Rao", "crop_type": "Rice", "growth_stage": "Mid_Season", "area_acres": 3.0, "sm_top": 0.45, "sm_root": 0.49, "sm_prof": 0.53, "prev_sm": 0.47},
-        {"plot_code": "TNL-P02", "farmer_name": "G. Subbalakshmi", "crop_type": "Turmeric", "growth_stage": "Development", "area_acres": 1.8, "sm_top": 0.40, "sm_root": 0.43, "sm_prof": 0.48, "prev_sm": 0.41},
-        {"plot_code": "TNL-P03", "farmer_name": "K. Sambasiva Rao", "crop_type": "Maize", "growth_stage": "Initial", "area_acres": 2.0, "sm_top": 0.42, "sm_root": 0.45, "sm_prof": 0.49, "prev_sm": 0.43},
-    ],
-    "Anantapur Tadipatri Drip Zone": [
-        {"plot_code": "ATP-P01", "farmer_name": "B. Ramanjaneyulu", "crop_type": "Groundnut", "growth_stage": "Mid_Season", "area_acres": 3.5, "sm_top": 0.22, "sm_root": 0.26, "sm_prof": 0.34, "prev_sm": 0.25},
-        {"plot_code": "ATP-P02", "farmer_name": "S. Nagabhushanam", "crop_type": "Dragon_Fruit", "growth_stage": "Development", "area_acres": 2.0, "sm_top": 0.24, "sm_root": 0.28, "sm_prof": 0.35, "prev_sm": 0.26},
-        {"plot_code": "ATP-P03", "farmer_name": "K. Venkataramudu", "crop_type": "Pomegranate", "growth_stage": "Mid_Season", "area_acres": 2.5, "sm_top": 0.25, "sm_root": 0.29, "sm_prof": 0.36, "prev_sm": 0.28},
-        {"plot_code": "ATP-P04", "farmer_name": "Y. Obulamma", "crop_type": "Quinoa", "growth_stage": "Initial", "area_acres": 1.5, "sm_top": 0.20, "sm_root": 0.24, "sm_prof": 0.32, "prev_sm": 0.22},
-    ],
-    "Bhimavaram Godavari Delta Block": [
-        {"plot_code": "BMV-P01", "farmer_name": "P. Krishnam Raju", "crop_type": "Rice", "growth_stage": "Mid_Season", "area_acres": 4.0, "sm_top": 0.48, "sm_root": 0.52, "sm_prof": 0.56, "prev_sm": 0.50},
-        {"plot_code": "BMV-P02", "farmer_name": "M. Kanaka Durga", "crop_type": "Okra_Export", "growth_stage": "Mid_Season", "area_acres": 1.8, "sm_top": 0.42, "sm_root": 0.45, "sm_prof": 0.49, "prev_sm": 0.43},
-        {"plot_code": "BMV-P03", "farmer_name": "K. Satyanarayana", "crop_type": "Bell_Pepper", "growth_stage": "Development", "area_acres": 1.5, "sm_top": 0.38, "sm_root": 0.41, "sm_prof": 0.46, "prev_sm": 0.40},
-    ],
-    "Nandyal KC Canal Ayacut": [
-        {"plot_code": "NDL-P01", "farmer_name": "D. Madhava Reddy", "crop_type": "Cotton", "growth_stage": "Mid_Season", "area_acres": 3.0, "sm_top": 0.32, "sm_root": 0.36, "sm_prof": 0.42, "prev_sm": 0.35},
-        {"plot_code": "NDL-P02", "farmer_name": "C. Jayaramaiah", "crop_type": "Chilli_Export", "growth_stage": "Mid_Season", "area_acres": 2.2, "sm_top": 0.30, "sm_root": 0.34, "sm_prof": 0.40, "prev_sm": 0.33},
-        {"plot_code": "NDL-P03", "farmer_name": "G. Ramasubbamma", "crop_type": "Maize", "growth_stage": "Development", "area_acres": 2.0, "sm_top": 0.35, "sm_root": 0.39, "sm_prof": 0.44, "prev_sm": 0.37},
-    ]
+# Multi-language display names matching the exact 15 keys in crop_stress_artifacts.joblib
+CROP_DISPLAY_NAMES = {
+    "Rice": ("Rice", "వరి", "धान"),
+    "Cotton": ("Cotton", "పత్తి", "कपास"),
+    "Maize": ("Maize", "మొక్కజొన్న", "मक्का"),
+    "Soybean": ("Soybean", "సోయాబీన్", "सोयाबीन"),
+    "Groundnut": ("Groundnut", "వేరుశెనగ", "मूंगफली"),
+    "Chilli_Export": ("Chilli Export", "మిరప (ఎగుమతి)", "मिर्च (निर्यात)"),
+    "Turmeric": ("Turmeric", "పసుపు", "हल्दी"),
+    "Gherkins": ("Gherkins", "దోసకాయలు (ఘెర్కిన్స్)", "खीरा (घेरकिन्स)"),
+    "Dragon_Fruit": ("Dragon Fruit", "డ్రాగన్ ఫ్రూట్", "ड्रैगन फ्रूट"),
+    "Pomegranate": ("Pomegranate", "దానిమ్మ", "अनार"),
+    "Avocado": ("Avocado", "అవకాడో", "एवोकैडो"),
+    "Quinoa": ("Quinoa", "క్వినోవా", "क्विनोआ"),
+    "Bell_Pepper": ("Bell Pepper", "క్యాప్సికం (బెల్ పెప్పర్)", "शिमला मिर्च"),
+    "Guava_Export": ("Guava Export", "జామ (ఎగుమతి)", "अमरूद (निर्यात)"),
+    "Okra_Export": ("Okra Export", "బెండకాయ (ఎగుమతి)", "भिंडी (निर्यात)"),
 }
 
-def seed_database():
-    print(f"Connecting to MySQL server at {DB_HOST}:{DB_PORT} as '{DB_USER}'...")
-    try:
-        conn = mysql.connector.connect(
-            host=DB_HOST,
-            port=DB_PORT,
-            user=DB_USER,
-            password=DB_PASSWORD
+# 8 Localized Telangana & Andhra Pradesh Farm Clusters
+CLUSTERS_DATA = [
+    {
+        "cluster_name": "Shadnagar Ayacut Cluster",
+        "state": "Telangana",
+        "latitude": 17.0700,
+        "longitude": 78.2100,
+        "soil_type": "Red_Sandy",
+        "association_water_quota_liters": 150000.0,
+    },
+    {
+        "cluster_name": "Miryalaguda Canal Command",
+        "state": "Telangana",
+        "latitude": 16.8700,
+        "longitude": 79.5600,
+        "soil_type": "Black_Clay",
+        "association_water_quota_liters": 250000.0,
+    },
+    {
+        "cluster_name": "Bodhan Nizamsagar Block",
+        "state": "Telangana",
+        "latitude": 18.6600,
+        "longitude": 77.8800,
+        "soil_type": "Black_Clay",
+        "association_water_quota_liters": 200000.0,
+    },
+    {
+        "cluster_name": "Siddipet Komaticheruvu Farms",
+        "state": "Telangana",
+        "latitude": 18.1000,
+        "longitude": 78.8500,
+        "soil_type": "Red_Sandy",
+        "association_water_quota_liters": 120000.0,
+    },
+    {
+        "cluster_name": "Tenali Western Canal Block",
+        "state": "Andhra Pradesh",
+        "latitude": 16.2400,
+        "longitude": 80.6400,
+        "soil_type": "Alluvial_Loam",
+        "association_water_quota_liters": 280000.0,
+    },
+    {
+        "cluster_name": "Anantapur Tadipatri Drip Zone",
+        "state": "Andhra Pradesh",
+        "latitude": 14.9100,
+        "longitude": 78.0100,
+        "soil_type": "Red_Sandy",
+        "association_water_quota_liters": 100000.0,
+    },
+    {
+        "cluster_name": "Bhimavaram Godavari Delta Block",
+        "state": "Andhra Pradesh",
+        "latitude": 16.5400,
+        "longitude": 81.5200,
+        "soil_type": "Alluvial_Loam",
+        "association_water_quota_liters": 300000.0,
+    },
+    {
+        "cluster_name": "Nandyal KC Canal Ayacut",
+        "state": "Andhra Pradesh",
+        "latitude": 15.4800,
+        "longitude": 78.4800,
+        "soil_type": "Black_Clay",
+        "association_water_quota_liters": 180000.0,
+    },
+]
+
+# 4-5 Realistic Plots per Cluster (strictly valid crop_code and growth_stage values)
+PLOTS_DATA = {
+    "Shadnagar Ayacut Cluster": [
+        {"farmer_name": "K. Venkataiah", "crop_code": "Cotton", "growth_stage": "Mid_Season", "area_acres": 2.5, "sm_top": 0.32, "sm_root": 0.35, "sm_prof": 0.40, "prev_sm": 0.34},
+        {"farmer_name": "M. Laxmi Bai", "crop_code": "Maize", "growth_stage": "Development", "area_acres": 1.5, "sm_top": 0.35, "sm_root": 0.38, "sm_prof": 0.42, "prev_sm": 0.37},
+        {"farmer_name": "P. Srinivas", "crop_code": "Groundnut", "growth_stage": "Mid_Season", "area_acres": 2.0, "sm_top": 0.30, "sm_root": 0.34, "sm_prof": 0.39, "prev_sm": 0.32},
+        {"farmer_name": "G. Chandrasekhar", "crop_code": "Dragon_Fruit", "growth_stage": "Initial", "area_acres": 1.0, "sm_top": 0.28, "sm_root": 0.31, "sm_prof": 0.36, "prev_sm": 0.29},
+        {"farmer_name": "R. Narasimha", "crop_code": "Okra_Export", "growth_stage": "Development", "area_acres": 1.2, "sm_top": 0.34, "sm_root": 0.37, "sm_prof": 0.41, "prev_sm": 0.35},
+    ],
+    "Miryalaguda Canal Command": [
+        {"farmer_name": "V. Ramachandra Reddy", "crop_code": "Rice", "growth_stage": "Mid_Season", "area_acres": 3.0, "sm_top": 0.44, "sm_root": 0.48, "sm_prof": 0.52, "prev_sm": 0.46},
+        {"farmer_name": "B. Yadagiri", "crop_code": "Cotton", "growth_stage": "Mid_Season", "area_acres": 2.5, "sm_top": 0.36, "sm_root": 0.39, "sm_prof": 0.44, "prev_sm": 0.38},
+        {"farmer_name": "T. Anjamma", "crop_code": "Soybean", "growth_stage": "Development", "area_acres": 2.0, "sm_top": 0.38, "sm_root": 0.41, "sm_prof": 0.45, "prev_sm": 0.40},
+        {"farmer_name": "S. Lingaiah", "crop_code": "Chilli_Export", "growth_stage": "Mid_Season", "area_acres": 1.8, "sm_top": 0.35, "sm_root": 0.38, "sm_prof": 0.43, "prev_sm": 0.36},
+    ],
+    "Bodhan Nizamsagar Block": [
+        {"farmer_name": "S. Rajeshwar", "crop_code": "Turmeric", "growth_stage": "Mid_Season", "area_acres": 2.2, "sm_top": 0.40, "sm_root": 0.43, "sm_prof": 0.47, "prev_sm": 0.42},
+        {"farmer_name": "K. Govind Rao", "crop_code": "Rice", "growth_stage": "Development", "area_acres": 3.5, "sm_top": 0.46, "sm_root": 0.50, "sm_prof": 0.54, "prev_sm": 0.48},
+        {"farmer_name": "D. Shankar", "crop_code": "Soybean", "growth_stage": "Late_Season", "area_acres": 2.0, "sm_top": 0.35, "sm_root": 0.38, "sm_prof": 0.42, "prev_sm": 0.37},
+        {"farmer_name": "A. Gangadhar", "crop_code": "Maize", "growth_stage": "Mid_Season", "area_acres": 2.5, "sm_top": 0.38, "sm_root": 0.40, "sm_prof": 0.45, "prev_sm": 0.39},
+    ],
+    "Siddipet Komaticheruvu Farms": [
+        {"farmer_name": "E. Prabhakar", "crop_code": "Maize", "growth_stage": "Mid_Season", "area_acres": 2.0, "sm_top": 0.34, "sm_root": 0.37, "sm_prof": 0.42, "prev_sm": 0.36},
+        {"farmer_name": "N. Sravanthi", "crop_code": "Chilli_Export", "growth_stage": "Development", "area_acres": 1.5, "sm_top": 0.36, "sm_root": 0.39, "sm_prof": 0.44, "prev_sm": 0.38},
+        {"farmer_name": "J. Mallesham", "crop_code": "Pomegranate", "growth_stage": "Initial", "area_acres": 2.5, "sm_top": 0.30, "sm_root": 0.33, "sm_prof": 0.38, "prev_sm": 0.32},
+        {"farmer_name": "P. Kavitha", "crop_code": "Gherkins", "growth_stage": "Mid_Season", "area_acres": 1.2, "sm_top": 0.33, "sm_root": 0.36, "sm_prof": 0.40, "prev_sm": 0.35},
+    ],
+    "Tenali Western Canal Block": [
+        {"farmer_name": "Ch. Nageswara Rao", "crop_code": "Rice", "growth_stage": "Mid_Season", "area_acres": 3.0, "sm_top": 0.45, "sm_root": 0.49, "sm_prof": 0.53, "prev_sm": 0.47},
+        {"farmer_name": "G. Subbalakshmi", "crop_code": "Turmeric", "growth_stage": "Development", "area_acres": 1.8, "sm_top": 0.40, "sm_root": 0.43, "sm_prof": 0.48, "prev_sm": 0.41},
+        {"farmer_name": "K. Sambasiva Rao", "crop_code": "Maize", "growth_stage": "Initial", "area_acres": 2.0, "sm_top": 0.42, "sm_root": 0.45, "sm_prof": 0.49, "prev_sm": 0.43},
+        {"farmer_name": "M. Srinivasa Rao", "crop_code": "Okra_Export", "growth_stage": "Mid_Season", "area_acres": 1.6, "sm_top": 0.41, "sm_root": 0.44, "sm_prof": 0.48, "prev_sm": 0.42},
+    ],
+    "Anantapur Tadipatri Drip Zone": [
+        {"farmer_name": "B. Ramanjaneyulu", "crop_code": "Groundnut", "growth_stage": "Mid_Season", "area_acres": 3.5, "sm_top": 0.22, "sm_root": 0.26, "sm_prof": 0.34, "prev_sm": 0.25},
+        {"farmer_name": "S. Nagabhushanam", "crop_code": "Dragon_Fruit", "growth_stage": "Development", "area_acres": 2.0, "sm_top": 0.24, "sm_root": 0.28, "sm_prof": 0.35, "prev_sm": 0.26},
+        {"farmer_name": "K. Venkataramudu", "crop_code": "Pomegranate", "growth_stage": "Mid_Season", "area_acres": 2.5, "sm_top": 0.25, "sm_root": 0.29, "sm_prof": 0.36, "prev_sm": 0.28},
+        {"farmer_name": "Y. Obulamma", "crop_code": "Quinoa", "growth_stage": "Initial", "area_acres": 1.5, "sm_top": 0.20, "sm_root": 0.24, "sm_prof": 0.32, "prev_sm": 0.22},
+        {"farmer_name": "N. Suryanarayana", "crop_code": "Guava_Export", "growth_stage": "Development", "area_acres": 2.0, "sm_top": 0.26, "sm_root": 0.30, "sm_prof": 0.36, "prev_sm": 0.28},
+    ],
+    "Bhimavaram Godavari Delta Block": [
+        {"farmer_name": "P. Krishnam Raju", "crop_code": "Rice", "growth_stage": "Mid_Season", "area_acres": 4.0, "sm_top": 0.48, "sm_root": 0.52, "sm_prof": 0.56, "prev_sm": 0.50},
+        {"farmer_name": "M. Kanaka Durga", "crop_code": "Okra_Export", "growth_stage": "Mid_Season", "area_acres": 1.8, "sm_top": 0.42, "sm_root": 0.45, "sm_prof": 0.49, "prev_sm": 0.43},
+        {"farmer_name": "K. Satyanarayana", "crop_code": "Bell_Pepper", "growth_stage": "Development", "area_acres": 1.5, "sm_top": 0.38, "sm_root": 0.41, "sm_prof": 0.46, "prev_sm": 0.40},
+        {"farmer_name": "V. Venkanna", "crop_code": "Avocado", "growth_stage": "Initial", "area_acres": 1.4, "sm_top": 0.44, "sm_root": 0.47, "sm_prof": 0.51, "prev_sm": 0.45},
+    ],
+    "Nandyal KC Canal Ayacut": [
+        {"farmer_name": "D. Madhava Reddy", "crop_code": "Cotton", "growth_stage": "Mid_Season", "area_acres": 3.0, "sm_top": 0.32, "sm_root": 0.36, "sm_prof": 0.42, "prev_sm": 0.35},
+        {"farmer_name": "C. Jayaramaiah", "crop_code": "Chilli_Export", "growth_stage": "Mid_Season", "area_acres": 2.2, "sm_top": 0.30, "sm_root": 0.34, "sm_prof": 0.40, "prev_sm": 0.33},
+        {"farmer_name": "G. Ramasubbamma", "crop_code": "Maize", "growth_stage": "Development", "area_acres": 2.0, "sm_top": 0.35, "sm_root": 0.39, "sm_prof": 0.44, "prev_sm": 0.37},
+        {"farmer_name": "T. Mallikarjuna", "crop_code": "Guava_Export", "growth_stage": "Late_Season", "area_acres": 1.8, "sm_top": 0.34, "sm_root": 0.38, "sm_prof": 0.43, "prev_sm": 0.36},
+    ],
+}
+
+
+def execute_schema(cursor) -> None:
+    """Read schema.sql and run each SQL DDL statement cleanly."""
+    with open(SCHEMA_PATH, "r", encoding="utf-8") as f:
+        raw_sql = f.read()
+
+    # Strip full-line '--' comments before splitting by ';'
+    cleaned_lines = []
+    for line in raw_sql.splitlines():
+        if not line.strip().startswith("--"):
+            cleaned_lines.append(line)
+    cleaned_sql = "\n".join(cleaned_lines)
+
+    for statement in cleaned_sql.split(";"):
+        stmt = statement.strip()
+        if stmt:
+            cursor.execute(stmt)
+
+
+def seed_database() -> None:
+    print(f"Connecting to MySQL at {DB_HOST}:{DB_PORT} as '{DB_USER}'...")
+    conn = get_connection(include_db=False)
+    cursor = conn.cursor()
+
+    print(f"Executing schema.sql to build normalized database '{DB_NAME}'...")
+    execute_schema(cursor)
+    conn.commit()
+    print("4-table schema created successfully.")
+
+    # 1. Seed crops_master directly from crop_stress_artifacts.joblib
+    artifacts = joblib.load(ARTIFACT_PATH)
+    crop_registry = artifacts["crop_registry"]
+
+    crop_count = 0
+    for crop_code, traits in crop_registry.items():
+        en_name, te_name, hi_name = CROP_DISPLAY_NAMES.get(
+            crop_code, (crop_code.replace("_", " "), crop_code, crop_code)
         )
-        cursor = conn.cursor()
-        print(f"Connected successfully to MySQL server.")
+        kc_mid = float(traits["kc"]["Mid_Season"])
+        crit_sm = float(traits["crit_sm"])
+        max_tol = float(traits["temp_max_tol"])
 
-        cursor.execute(f"CREATE DATABASE IF NOT EXISTS {DB_NAME} CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;")
-        cursor.execute(f"USE {DB_NAME};")
-
-        schema_path = os.path.join(os.path.dirname(__file__), "schema.sql")
-        if os.path.exists(schema_path):
-            with open(schema_path, "r") as f:
-                schema_sql = f.read()
-            for statement in schema_sql.split(";"):
-                stmt = statement.strip()
-                if stmt:
-                    cursor.execute(stmt)
-            print("Schema tables verified successfully.")
-
-        # Clean existing tables for fresh cluster seeds
-        cursor.execute("DELETE FROM region_plots;")
-        cursor.execute("DELETE FROM regions;")
-
-        region_id_map = {}
-        for r in REGIONS_DATA:
-            query = """
-            INSERT INTO regions (
-                region_name, association_name, state, latitude, longitude, soil_type, available_water_liters,
-                temp_max, temp_min, humidity, wind_speed, solar_radiation, rainfall_10d, et0_10d
-            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s);
+        cursor.execute(
             """
-            cursor.execute(query, (
-                r["region_name"], r.get("association_name", "Local Farm Cluster"),
-                r["state"], r["latitude"], r["longitude"], r["soil_type"],
-                r["available_water_liters"], r["temp_max"], r["temp_min"], r["humidity"],
-                r["wind_speed"], r["solar_radiation"], r["rainfall_10d"], r["et0_10d"]
-            ))
-            cursor.execute("SELECT id FROM regions WHERE region_name = %s", (r["region_name"],))
-            reg_id = cursor.fetchone()[0]
-            region_id_map[r["region_name"]] = reg_id
+            INSERT INTO crops_master (
+                crop_code, display_name_en, display_name_te, display_name_hi,
+                kc_value, critical_soil_moisture, max_temp_tolerance
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s)
+            """,
+            (crop_code, en_name, te_name, hi_name, kc_mid, crit_sm, max_tol),
+        )
+        crop_count += 1
+    print(f"Seeded {crop_count} crops into crops_master.")
 
-        print(f"Seeded {len(region_id_map)} localized farm clusters.")
+    # 2. Seed farm_clusters and farmer_plots
+    cluster_id_map = {}
+    for cluster in CLUSTERS_DATA:
+        cursor.execute(
+            """
+            INSERT INTO farm_clusters (
+                cluster_name, state, latitude, longitude, soil_type, association_water_quota_liters
+            ) VALUES (%s, %s, %s, %s, %s, %s)
+            """,
+            (
+                cluster["cluster_name"],
+                cluster["state"],
+                cluster["latitude"],
+                cluster["longitude"],
+                cluster["soil_type"],
+                cluster["association_water_quota_liters"],
+            ),
+        )
+        cluster_id_map[cluster["cluster_name"]] = cursor.lastrowid
+    print(f"Seeded {len(cluster_id_map)} AP & Telangana clusters into farm_clusters.")
 
-        total_plots_seeded = 0
-        for reg_name, plots in PLOTS_DATA.items():
-            reg_id = region_id_map[reg_name]
-            for p in plots:
-                plot_query = """
-                INSERT INTO region_plots (
-                    region_id, plot_code, farmer_name, crop_type, growth_stage,
-                    area_acres, soil_moisture_top, soil_moisture_root, soil_moisture_prof, prev_soil_moisture_root
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s);
+    plot_count = 0
+    for cluster_name, plots in PLOTS_DATA.items():
+        cid = cluster_id_map[cluster_name]
+        for p in plots:
+            cursor.execute(
                 """
-                cursor.execute(plot_query, (
-                    reg_id, p["plot_code"], p["farmer_name"], p["crop_type"], p["growth_stage"],
-                    p["area_acres"], p["sm_top"], p["sm_root"], p["sm_prof"], p["prev_sm"]
-                ))
-                total_plots_seeded += 1
+                INSERT INTO farmer_plots (
+                    cluster_id, farmer_name, crop_code, growth_stage, area_acres,
+                    soil_moisture_top, soil_moisture_root, soil_moisture_prof, prev_soil_moisture_root
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                """,
+                (
+                    cid,
+                    p["farmer_name"],
+                    p["crop_code"],
+                    p["growth_stage"],
+                    p["area_acres"],
+                    p["sm_top"],
+                    p["sm_root"],
+                    p["sm_prof"],
+                    p["prev_sm"],
+                ),
+            )
+            plot_count += 1
+    print(f"Seeded {plot_count} realistic farmer plots into farmer_plots.")
 
-        conn.commit()
-        print(f"Successfully seeded {total_plots_seeded} farmer plots across {len(region_id_map)} farm clusters!")
-        cursor.close()
-        conn.close()
-        return True
+    # 3. Seed an initial sample allocation log per cluster for Association Officer history
+    log_count = 0
+    for cluster in CLUSTERS_DATA:
+        cid = cluster_id_map[cluster["cluster_name"]]
+        num_plots = len(PLOTS_DATA[cluster["cluster_name"]])
+        cursor.execute(
+            """
+            INSERT INTO irrigation_logs (
+                cluster_id, stakeholder_role, total_water_allocated_liters, avg_csi, plots_served
+            ) VALUES (%s, %s, %s, %s, %s)
+            """,
+            (cid, "Association_Officer", cluster["association_water_quota_liters"], 0.42, num_plots),
+        )
+        log_count += 1
+    print(f"Seeded {log_count} baseline records into irrigation_logs.")
 
-    except mysql.connector.Error as err:
-        print(f"\n[INFO] MySQL connection note: {err}")
-        return False
-    except Exception as e:
-        print(f"\n[ERROR] Unexpected error during seeding: {e}")
-        return False
+    conn.commit()
+    cursor.close()
+    conn.close()
+    print("Database seeding completed cleanly!")
+
 
 if __name__ == "__main__":
-    success = seed_database()
-    sys.exit(0 if success else 1)
+    seed_database()

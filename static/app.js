@@ -1,43 +1,80 @@
 /**
- * AgriStress — Farmer Water & Crop Allocator
+ * AgriStress — Farmer & Association Water Allocator
  * Clean Vanilla JavaScript Frontend (No Build Tools)
- * Interactive Field Planning, Open-Meteo Integration, Multi-Language i18n (English, Telugu, Hindi)
+ * Pure MySQL CRUD + Open-Meteo Satellite Feed + Dual Stakeholder Modes + Multi-Language (EN, TE, HI)
  */
 
-
-// Built-in Farm Clusters Fallback (AP & Telangana)
-const FALLBACK_CLUSTERS = [
-  { region_name: "Shadnagar Ayacut Cluster", state: "Telangana", soil_type: "Red_Sandy", latitude: 17.07, longitude: 78.21, association_name: "Shadnagar Red Soil Farmers Ayacut Union" },
-  { region_name: "Miryalaguda Canal Command", state: "Telangana", soil_type: "Black_Clay", latitude: 16.87, longitude: 79.56, association_name: "Nagarjuna Sagar Left Canal Farmers Society" },
-  { region_name: "Bodhan Nizamsagar Block", state: "Telangana", soil_type: "Black_Clay", latitude: 18.66, longitude: 77.88, association_name: "Nizamsagar Distributary Ayacut Committee" },
-  { region_name: "Siddipet Komaticheruvu Farms", state: "Telangana", soil_type: "Red_Sandy", latitude: 18.10, longitude: 78.85, association_name: "Komaticheruvu Tank Irrigation Collective" },
-  { region_name: "Tenali Western Canal Block", state: "Andhra Pradesh", soil_type: "Alluvial_Loam", latitude: 16.24, longitude: 80.64, association_name: "Krishna Western Delta Water Users Association" },
-  { region_name: "Anantapur Tadipatri Drip Zone", state: "Andhra Pradesh", soil_type: "Red_Sandy", latitude: 14.91, longitude: 78.01, association_name: "Tadipatri Micro-Irrigation Growers Federation" },
-  { region_name: "Bhimavaram Godavari Delta Block", state: "Andhra Pradesh", soil_type: "Alluvial_Loam", latitude: 16.54, longitude: 81.52, association_name: "Godavari Western Canal Ayacut Council" },
-  { region_name: "Nandyal KC Canal Ayacut", state: "Andhra Pradesh", soil_type: "Black_Clay", latitude: 15.48, longitude: 78.48, association_name: "Kurnool-Cuddapah Canal Farmers Union" }
+// Exact 15 Crops Supported by crop_stress_artifacts.joblib
+const SUPPORTED_CROPS = [
+  "Rice", "Cotton", "Maize", "Soybean", "Groundnut",
+  "Chilli_Export", "Turmeric", "Gherkins", "Dragon_Fruit",
+  "Pomegranate", "Avocado", "Quinoa", "Bell_Pepper",
+  "Guava_Export", "Okra_Export"
 ];
+
+const GROWTH_STAGES = ["Initial", "Development", "Mid_Season", "Late_Season"];
+
+// Built-in Farm Clusters Fallback (Matches MySQL Seed Order)
+const FALLBACK_CLUSTERS = [
+  { cluster_id: 1, cluster_name: "Shadnagar Ayacut Cluster", state: "Telangana", soil_type: "Red_Sandy", latitude: 17.07, longitude: 78.21, association_water_quota_liters: 150000 },
+  { cluster_id: 2, cluster_name: "Miryalaguda Canal Command", state: "Telangana", soil_type: "Black_Clay", latitude: 16.87, longitude: 79.56, association_water_quota_liters: 250000 },
+  { cluster_id: 3, cluster_name: "Bodhan Nizamsagar Block", state: "Telangana", soil_type: "Black_Clay", latitude: 18.66, longitude: 77.88, association_water_quota_liters: 200000 },
+  { cluster_id: 4, cluster_name: "Siddipet Komaticheruvu Farms", state: "Telangana", soil_type: "Red_Sandy", latitude: 18.10, longitude: 78.85, association_water_quota_liters: 120000 },
+  { cluster_id: 5, cluster_name: "Tenali Western Canal Block", state: "Andhra Pradesh", soil_type: "Alluvial_Loam", latitude: 16.24, longitude: 80.64, association_water_quota_liters: 280000 },
+  { cluster_id: 6, cluster_name: "Anantapur Tadipatri Drip Zone", state: "Andhra Pradesh", soil_type: "Red_Sandy", latitude: 14.91, longitude: 78.01, association_water_quota_liters: 100000 },
+  { cluster_id: 7, cluster_name: "Bhimavaram Godavari Delta Block", state: "Andhra Pradesh", soil_type: "Alluvial_Loam", latitude: 16.54, longitude: 81.52, association_water_quota_liters: 300000 },
+  { cluster_id: 8, cluster_name: "Nandyal KC Canal Ayacut", state: "Andhra Pradesh", soil_type: "Black_Clay", latitude: 15.48, longitude: 78.48, association_water_quota_liters: 180000 }
+];
+
+// Earthy Agrarian Theme Palette
+const EARTHY_PALETTE = {
+  charcoal: "#312C18",
+  moss: "#4C543D",
+  sage: "#A4B092",
+  cream: "#EAE5D9",
+  card: "#F6F3EC",
+  amber: "#C68B38",
+  terracotta: "#B85D3B",
+  rust: "#9E2A2B",
+  low: "#2E5A36"
+};
+
+const RISK_CONFIG = {
+  Low: { color: EARTHY_PALETTE.low, badgeClass: "badge-low" },
+  Moderate: { color: EARTHY_PALETTE.amber, badgeClass: "badge-moderate" },
+  High: { color: EARTHY_PALETTE.terracotta, badgeClass: "badge-high" },
+  Critical: { color: EARTHY_PALETTE.rust, badgeClass: "badge-critical" }
+};
+
+const CROP_ICONS = {
+  Rice: "🌾", Cotton: "👕", Maize: "🌽", Soybean: "🌱", Groundnut: "🥜",
+  Chilli_Export: "🌶️", Turmeric: "🟡", Gherkins: "🥒", Dragon_Fruit: "🐉",
+  Pomegranate: "🍎", Avocado: "🥑", Quinoa: "🌾", Bell_Pepper: "🫑",
+  Guava_Export: "🍐", Okra_Export: "🥬"
+};
 
 // Application State
 let allClusters = [...FALLBACK_CLUSTERS];
-let currentClusterName = "Shadnagar Ayacut Cluster";
+let currentClusterId = 1;
+let currentClusterObj = FALLBACK_CLUSTERS[0];
 let activeStateFilter = "all";
+let stakeholderRole = "Farmer";
 let availableWaterLiters = 50000;
 let waterSourceType = "Borewell";
 let farmerPlots = [];
-let supportedCrops = [];
-
-// Active Language State (en, te, hi)
+let supportedCrops = [...SUPPORTED_CROPS];
 let currentLang = "en";
 
-// Cached Data for Dynamic Re-translation
+// Cached UI Data for Dynamic Re-translation
 let lastClusterMeta = null;
 let lastWeatherData = null;
 let lastSimulationData = null;
 let lastForecastData = null;
 let lastProjectedMetrics = null;
 let lastFutureCropsData = null;
+let lastLogsData = [];
 
-// Request Concurrency Guards (avoids race condition on rapid switching)
+// Request Concurrency Guards
 let activeDashboardRequestId = 0;
 let activeSimulateRequestId = 0;
 let activeFutureCropsRequestId = 0;
@@ -47,81 +84,20 @@ let riskChartInstance = null;
 let allocationChartInstance = null;
 let forecastChartInstance = null;
 
-// Earthy Agrarian Theme Palette
-const EARTHY_PALETTE = {
-  charcoal: "#312C18",
-  moss: "#4C543D",
-  sage: "#A4B092",
-  cream: "#EAE5D9",
-  card: "#F4F1E8",
-  amber: "#C68B38",
-  terracotta: "#B85D3B",
-  rust: "#9E2A2B",
-  low: "#2E5A36"
-};
-
-// Risk Formatting Configuration
-const RISK_CONFIG = {
-  Low: { color: EARTHY_PALETTE.low, badgeClass: "badge-low" },
-  Moderate: { color: EARTHY_PALETTE.amber, badgeClass: "badge-moderate" },
-  High: { color: EARTHY_PALETTE.terracotta, badgeClass: "badge-high" },
-  Critical: { color: EARTHY_PALETTE.rust, badgeClass: "badge-critical" }
-};
-
-// Crop Category Emojis
-const CROP_ICONS = {
-  Rice: "🌾",
-  Cotton: "👕",
-  Maize: "🌽",
-  Soybean: "🌱",
-  Groundnut: "🥜",
-  Chilli_Export: "🌶️",
-  Turmeric: "🟡",
-  Gherkins: "🥒",
-  Dragon_Fruit: "🐉",
-  Pomegranate: "🍎",
-  Avocado: "🥑",
-  Quinoa: "🌾",
-  Bell_Pepper: "🫑",
-  Guava_Export: "🍐",
-  Okra_Export: "🥬",
-  Wheat: "🌾",
-  Sugarcane: "🎋",
-  Chilli: "🌶️",
-  Sorghum: "🌾",
-  Pearl_Millet: "🌾",
-  Pigeon_Pea: "🌱",
-  Chickpea: "🌱",
-  Sunflower: "🌻",
-  Tomato: "🍅"
-};
-
-// Growth Stage Options (English backend keys)
-const GROWTH_STAGES = ["Initial", "Development", "Mid_Season", "Late_Season"];
-
 // ============================================================================
-// Initialization & Event Binding (Safe from DOM Ready / Caching States)
+// Initialization & Event Binding
 // ============================================================================
 function initApp() {
-  if (window.location.protocol === "file:") {
-    const banner = document.createElement("div");
-    banner.style.cssText = "background: #9E2A2B; color: #FFFFFF; padding: 12px 20px; font-weight: bold; text-align: center; font-size: 13px; position: sticky; top: 0; z-index: 9999; box-shadow: 0 4px 10px rgba(0,0,0,0.3);";
-    banner.innerHTML = "⚠️ You opened index.html directly from disk (file://). Please navigate to <a href='http://localhost:8000' style='color: #F4F1E8; text-decoration: underline; margin-left: 6px;'>http://localhost:8000</a> in your browser to access the backend API and live Open-Meteo satellite feed.";
-    document.body.prepend(banner);
-  }
-
   try {
     setupEventListeners();
   } catch (err) {
     console.warn("Event listeners setup warning:", err);
   }
 
-  // Pre-Dashboard Language Check
   const savedLang = localStorage.getItem("app_lang");
   const welcomeModal = document.getElementById("welcomeLangModal");
 
   if (!savedLang) {
-    // First visit: show Pre-Dashboard Language Selection Welcome Screen
     currentLang = "en";
     if (welcomeModal) welcomeModal.style.display = "flex";
   } else {
@@ -132,7 +108,7 @@ function initApp() {
   applyLanguage(currentLang);
   renderClusterDropdown();
   loadClusters();
-  loadClusterDashboard(currentClusterName);
+  loadClusterDashboard(currentClusterId);
 }
 
 if (document.readyState === "loading") {
@@ -142,21 +118,21 @@ if (document.readyState === "loading") {
 }
 
 function setupEventListeners() {
-  // Pre-Dashboard Language Selection Modal Handlers
-  document.querySelectorAll(".lang-option-card").forEach(card => {
-    card.addEventListener("click", (e) => {
+  // Pre-Dashboard Language Modal
+  document.querySelectorAll(".lang-option-card").forEach((card) => {
+    card.addEventListener("click", () => {
       const chosenLang = card.dataset.lang;
       if (chosenLang && ["en", "te", "hi"].includes(chosenLang)) {
         setLanguage(chosenLang);
         const welcomeModal = document.getElementById("welcomeLangModal");
         if (welcomeModal) welcomeModal.style.display = "none";
-        loadClusterDashboard(currentClusterName);
+        loadClusterDashboard(currentClusterId);
       }
     });
   });
 
-  // Top Navbar Compact Language Switcher Pill
-  document.querySelectorAll(".lang-pill-btn").forEach(btn => {
+  // Top Header Language Pill Switcher
+  document.querySelectorAll(".lang-pill-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       const chosenLang = btn.dataset.lang;
       if (chosenLang && ["en", "te", "hi"].includes(chosenLang)) {
@@ -165,7 +141,17 @@ function setupEventListeners() {
     });
   });
 
-  // State filter
+  // Dual Stakeholder Mode Switcher
+  document.querySelectorAll(".role-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const role = btn.dataset.role;
+      if (role && (role === "Farmer" || role === "Association_Officer")) {
+        switchStakeholderRole(role);
+      }
+    });
+  });
+
+  // State Filter
   const stateFilter = document.getElementById("stateFilter");
   if (stateFilter) {
     stateFilter.addEventListener("change", (e) => {
@@ -174,26 +160,16 @@ function setupEventListeners() {
     });
   }
 
-  // Cluster selector
+  // Cluster Dropdown
   const clusterSelect = document.getElementById("clusterSelect");
   if (clusterSelect) {
     clusterSelect.addEventListener("change", (e) => {
-      currentClusterName = e.target.value;
-      loadClusterDashboard(currentClusterName);
+      currentClusterId = parseInt(e.target.value, 10) || 1;
+      loadClusterDashboard(currentClusterId);
     });
   }
 
-  // Cluster control box click opens select
-  const clusterBox = document.getElementById("clusterControlBox");
-  if (clusterBox && clusterSelect) {
-    clusterBox.addEventListener("click", (e) => {
-      if (e.target.tagName !== "SELECT") {
-        try { clusterSelect.showPicker(); } catch (err) { clusterSelect.focus(); }
-      }
-    });
-  }
-
-  // Browse Clusters Modal triggers
+  // Cluster Modal Triggers
   const browseBtn = document.getElementById("browseClustersBtn");
   if (browseBtn) browseBtn.addEventListener("click", openClusterModal);
 
@@ -203,45 +179,61 @@ function setupEventListeners() {
   const closeBtn = document.getElementById("closeClusterModalBtn");
   if (closeBtn) closeBtn.addEventListener("click", closeClusterModal);
 
-  const modal = document.getElementById("clusterModal");
-  if (modal) {
-    modal.addEventListener("click", (e) => {
-      if (e.target === modal) closeClusterModal();
+  const clusterModal = document.getElementById("clusterModal");
+  if (clusterModal) {
+    clusterModal.addEventListener("click", (e) => {
+      if (e.target === clusterModal) closeClusterModal();
     });
   }
 
-  document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") {
-      closeClusterModal();
-      const welcomeModal = document.getElementById("welcomeLangModal");
-      if (welcomeModal && localStorage.getItem("app_lang")) {
-        welcomeModal.style.display = "none";
-      }
-    }
-  });
-
   // Modal State Tabs
-  document.querySelectorAll(".modal-tab").forEach(tab => {
+  document.querySelectorAll(".modal-tab").forEach((tab) => {
     tab.addEventListener("click", () => {
-      document.querySelectorAll(".modal-tab").forEach(t => t.classList.remove("active"));
+      document.querySelectorAll(".modal-tab").forEach((t) => t.classList.remove("active"));
       tab.classList.add("active");
       renderClusterModalGrid(tab.dataset.tabState);
     });
   });
 
-  // Sync live weather button
-  const syncBtn = document.getElementById("syncWeatherBtn");
-  if (syncBtn) {
-    syncBtn.addEventListener("click", () => {
-      const msg = currentLang === "te" 
-        ? "ఉపగ్రహ సమాచారాన్ని రీఫ్రెష్ చేస్తోంది..."
-        : (currentLang === "hi" ? "लाइव उपग्रह मौसम डेटा रीफ़्रेश किया जा रहा है..." : "Re-fetching live Open-Meteo satellite feed...");
-      showToast(msg);
-      loadClusterDashboard(currentClusterName);
+  // Plot CRUD Modal Events
+  const closePlotBtn = document.getElementById("closePlotModalBtn");
+  if (closePlotBtn) closePlotBtn.addEventListener("click", closePlotModal);
+
+  const cancelPlotBtn = document.getElementById("cancelPlotModalBtn");
+  if (cancelPlotBtn) cancelPlotBtn.addEventListener("click", closePlotModal);
+
+  const plotCrudModal = document.getElementById("plotCrudModal");
+  if (plotCrudModal) {
+    plotCrudModal.addEventListener("click", (e) => {
+      if (e.target === plotCrudModal) closePlotModal();
     });
   }
 
-  // Water supply numeric input
+  const plotCrudForm = document.getElementById("plotCrudForm");
+  if (plotCrudForm) {
+    plotCrudForm.addEventListener("submit", handlePlotFormSubmit);
+  }
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      closeClusterModal();
+      closePlotModal();
+    }
+  });
+
+  // Sync Weather
+  const syncBtn = document.getElementById("syncWeatherBtn");
+  if (syncBtn) {
+    syncBtn.addEventListener("click", () => {
+      const msg = currentLang === "te"
+        ? "ఉపగ్రహ సమాచారాన్ని రీఫ్రెష్ చేస్తోంది..."
+        : (currentLang === "hi" ? "लाइव उपग्रह मौसम डेटा रीफ़्रेश किया जा रहा है..." : "Re-fetching live Open-Meteo satellite feed...");
+      showToast(msg);
+      loadClusterDashboard(currentClusterId);
+    });
+  }
+
+  // Water Supply Input & Slider
   const waterInput = document.getElementById("waterSupplyInput");
   const waterSlider = document.getElementById("waterSupplySlider");
 
@@ -261,18 +253,16 @@ function setupEventListeners() {
     });
   }
 
-  // Quick preset buttons
-  document.querySelectorAll(".preset-btn").forEach(btn => {
+  // Quick Water Presets
+  document.querySelectorAll(".preset-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       const val = parseFloat(btn.dataset.liters);
-      availableWaterLiters = val;
-      if (waterInput) waterInput.value = val;
-      if (waterSlider) waterSlider.value = Math.min(val, parseFloat(waterSlider.max));
+      setAvailableWaterUI(val);
       simulateAllocation();
     });
   });
 
-  // Water source selector
+  // Water Source Select
   const waterSourceSelect = document.getElementById("waterSourceSelect");
   if (waterSourceSelect) {
     waterSourceSelect.addEventListener("change", (e) => {
@@ -281,11 +271,31 @@ function setupEventListeners() {
     });
   }
 
-  // Add Plot Button
-  const addPlotBtn = document.getElementById("addPlotBtn");
-  if (addPlotBtn) addPlotBtn.addEventListener("click", addNewFarmerPlot);
+  // Use Canal Quota Button (Association Officer)
+  const useQuotaBtn = document.getElementById("useQuotaBtn");
+  if (useQuotaBtn) {
+    useQuotaBtn.addEventListener("click", () => {
+      if (currentClusterObj) {
+        const quota = parseFloat(currentClusterObj.association_water_quota_liters) || 150000;
+        setAvailableWaterUI(quota);
+        simulateAllocation();
+      }
+    });
+  }
 
-  // Recalculate Button
+  // Save Allocation Schedule Button (Association Officer -> MySQL irrigation_logs)
+  const saveScheduleBtn = document.getElementById("saveScheduleBtn");
+  if (saveScheduleBtn) {
+    saveScheduleBtn.addEventListener("click", saveAllocationScheduleLog);
+  }
+
+  // Add Field Plot Button -> Opens Plot Modal (POST /api/clusters/{id}/plots)
+  const addPlotBtn = document.getElementById("addPlotBtn");
+  if (addPlotBtn) {
+    addPlotBtn.addEventListener("click", () => openPlotModal(null));
+  }
+
+  // Simulate Button
   const recalcBtn = document.getElementById("recalculateBtn");
   if (recalcBtn) {
     recalcBtn.addEventListener("click", () => {
@@ -296,6 +306,52 @@ function setupEventListeners() {
       showToast(msg);
     });
   }
+}
+
+function setAvailableWaterUI(liters) {
+  availableWaterLiters = liters;
+  const waterInput = document.getElementById("waterSupplyInput");
+  const waterSlider = document.getElementById("waterSupplySlider");
+  if (waterInput) waterInput.value = liters;
+  if (waterSlider) waterSlider.value = Math.min(liters, parseFloat(waterSlider.max));
+}
+
+// ============================================================================
+// Dual Stakeholder Mode Management
+// ============================================================================
+function switchStakeholderRole(role) {
+  stakeholderRole = role;
+  document.querySelectorAll(".role-btn").forEach((btn) => {
+    if (btn.dataset.role === role) btn.classList.add("active");
+    else btn.classList.remove("active");
+  });
+
+  const quotaStrip = document.getElementById("officerQuotaStrip");
+  const logsCard = document.getElementById("associationLogsCard");
+  const sourceSelect = document.getElementById("waterSourceSelect");
+
+  if (role === "Association_Officer") {
+    if (quotaStrip) quotaStrip.style.display = "flex";
+    if (logsCard) logsCard.style.display = "block";
+    if (currentClusterObj) {
+      setAvailableWaterUI(parseFloat(currentClusterObj.association_water_quota_liters) || 150000);
+    }
+    if (sourceSelect) {
+      sourceSelect.value = "Canal Lift";
+      waterSourceType = "Canal Lift";
+    }
+    loadIrrigationLogs(currentClusterId);
+  } else {
+    if (quotaStrip) quotaStrip.style.display = "none";
+    if (logsCard) logsCard.style.display = "none";
+    setAvailableWaterUI(50000);
+    if (sourceSelect) {
+      sourceSelect.value = "Borewell";
+      waterSourceType = "Borewell";
+    }
+  }
+
+  simulateAllocation();
 }
 
 // ============================================================================
@@ -318,86 +374,59 @@ function applyLanguage(lang) {
   if (!dicts[lang]) lang = "en";
   currentLang = lang;
 
-  // 1. Update Document Title
-  const metaTitle = window.TRANSLATIONS[lang]?.meta?.title;
+  const metaTitle = dicts[lang]?.meta?.title;
   if (metaTitle) document.title = metaTitle;
 
-  // 2. Update all static [data-i18n] text nodes
-  document.querySelectorAll("[data-i18n]").forEach(el => {
+  document.querySelectorAll("[data-i18n]").forEach((el) => {
     const keyPath = el.getAttribute("data-i18n");
-    const val = getNestedTranslation(window.TRANSLATIONS[lang], keyPath);
+    const val = getNestedTranslation(dicts[lang], keyPath);
     if (val !== undefined) {
       el.textContent = val;
     }
   });
 
-  // 3. Update optgroups in clusterSelect
-  document.querySelectorAll("[data-i18n-optgroup]").forEach(el => {
+  document.querySelectorAll("[data-i18n-optgroup]").forEach((el) => {
     const stateKey = el.getAttribute("data-i18n-optgroup");
-    const translatedState = window.TRANSLATIONS[lang]?.states?.[stateKey] || stateKey;
+    const translatedState = dicts[lang]?.states?.[stateKey] || stateKey;
     el.label = `📍 ${translatedState}`;
   });
 
-  // 4. Update Header Language Switcher Pill Active Classes
-  document.querySelectorAll(".lang-pill-btn").forEach(btn => {
+  document.querySelectorAll(".lang-pill-btn").forEach((btn) => {
     if (btn.dataset.lang === lang) btn.classList.add("active");
     else btn.classList.remove("active");
   });
 
-  // 5. Update State Filter options
   const stateFilter = document.getElementById("stateFilter");
   if (stateFilter) {
-    Array.from(stateFilter.options).forEach(opt => {
-      if (opt.value === "all") opt.textContent = window.TRANSLATIONS[lang]?.states?.all || "All States";
-      else if (opt.value === "Telangana") opt.textContent = window.TRANSLATIONS[lang]?.states?.Telangana || "Telangana";
-      else if (opt.value === "Andhra Pradesh") opt.textContent = window.TRANSLATIONS[lang]?.states?.["Andhra Pradesh"] || "Andhra Pradesh";
+    Array.from(stateFilter.options).forEach((opt) => {
+      if (opt.value === "all") opt.textContent = dicts[lang]?.states?.all || "All States";
+      else if (opt.value === "Telangana") opt.textContent = dicts[lang]?.states?.Telangana || "Telangana";
+      else if (opt.value === "Andhra Pradesh") opt.textContent = dicts[lang]?.states?.["Andhra Pradesh"] || "Andhra Pradesh";
     });
   }
 
-  // 6. Update Water Source selector options
   const waterSourceSelect = document.getElementById("waterSourceSelect");
   if (waterSourceSelect) {
-    Array.from(waterSourceSelect.options).forEach(opt => {
-      const trans = window.TRANSLATIONS[lang]?.sources?.[opt.value];
+    Array.from(waterSourceSelect.options).forEach((opt) => {
+      const trans = dicts[lang]?.sources?.[opt.value];
       if (trans) opt.textContent = trans;
     });
   }
 
-  // 7. Update Cluster metadata display
-  if (lastClusterMeta) {
-    renderClusterMeta(lastClusterMeta.cluster, lastClusterMeta.dbType);
-  }
-
-  // 8. Update Weather Ribbon display
-  if (lastWeatherData) {
-    renderLiveWeatherRibbon(lastWeatherData);
-  }
-
-  // 9. Re-render cluster dropdown with localized soil labels
+  if (lastClusterMeta) renderClusterMeta(lastClusterMeta.cluster, lastClusterMeta.dbType);
+  if (lastWeatherData) renderLiveWeatherRibbon(lastWeatherData);
   renderClusterDropdown();
-
-  // 10. Re-render farmer fields config table with translated crop/stage labels
   renderFarmerFieldsConfigTable();
+  populatePlotModalSelects();
+  if (lastSimulationData) renderSimulationResults(lastSimulationData);
+  if (lastForecastData && lastProjectedMetrics) renderForecastChart(lastForecastData, lastProjectedMetrics);
+  if (lastFutureCropsData) renderFutureCropsList(lastFutureCropsData);
+  if (lastLogsData) renderIrrigationLogs(lastLogsData);
 
-  // 11. Re-render simulation results table and charts
-  if (lastSimulationData) {
-    renderSimulationResults(lastSimulationData);
-  }
-
-  // 12. Re-render future crops list and forecast chart
-  if (lastForecastData && lastProjectedMetrics) {
-    renderForecastChart(lastForecastData, lastProjectedMetrics);
-  }
-  if (lastFutureCropsData) {
-    renderFutureCropsList(lastFutureCropsData);
-  }
-
-  // 13. If cluster modal is open, re-render its grid
   const modal = document.getElementById("clusterModal");
   if (modal && modal.style.display !== "none") {
     const activeTab = document.querySelector(".modal-tab.active");
-    const tabState = activeTab ? activeTab.dataset.tabState : "all";
-    renderClusterModalGrid(tabState);
+    renderClusterModalGrid(activeTab ? activeTab.dataset.tabState : "all");
   }
 }
 
@@ -405,21 +434,89 @@ function getNestedTranslation(obj, path) {
   if (!obj || !path) return undefined;
   const parts = path.split(".");
   let cur = obj;
-  for (const p of parts) {
-    if (cur[p] === undefined) return undefined;
-    cur = cur[p];
+  for (let i = 0; i < parts.length; i++) {
+    if (cur[parts[i]] === undefined) return undefined;
+    cur = cur[parts[i]];
   }
   return cur;
 }
 
 // ============================================================================
-// Farm Clusters Modal Functions
+// Farm Clusters Loading & Modal
 // ============================================================================
+async function loadClusters() {
+  try {
+    const res = await fetch("/api/clusters");
+    if (!res.ok) throw new Error("API status " + res.status);
+    const data = await res.json();
+    if (data.clusters && data.clusters.length > 0) {
+      allClusters = data.clusters;
+      const found = allClusters.find((c) => c.cluster_id === currentClusterId);
+      currentClusterObj = found || allClusters[0];
+      currentClusterId = currentClusterObj.cluster_id;
+    }
+    if (data.supported_crops && data.supported_crops.length > 0) {
+      supportedCrops = data.supported_crops;
+    }
+  } catch (err) {
+    console.warn("Failed to load clusters from API:", err);
+  } finally {
+    renderClusterDropdown();
+  }
+}
+
+function renderClusterDropdown() {
+  const select = document.getElementById("clusterSelect");
+  if (!select) return;
+  select.innerHTML = "";
+
+  const filtered = activeStateFilter === "all"
+    ? allClusters
+    : allClusters.filter((c) => c.state === activeStateFilter);
+
+  if (filtered.length === 0) {
+    const opt = document.createElement("option");
+    opt.value = "";
+    opt.textContent = "No clusters found";
+    select.appendChild(opt);
+    return;
+  }
+
+  const byState = {};
+  for (let i = 0; i < filtered.length; i++) {
+    const c = filtered[i];
+    if (!byState[c.state]) byState[c.state] = [];
+    byState[c.state].push(c);
+  }
+
+  const dicts = window.TRANSLATIONS || {};
+  Object.keys(byState).sort().forEach((stateName) => {
+    const optgroup = document.createElement("optgroup");
+    const translatedState = dicts[currentLang]?.states?.[stateName] || stateName;
+    optgroup.label = `📍 ${translatedState}`;
+
+    byState[stateName].forEach((c) => {
+      const opt = document.createElement("option");
+      opt.value = String(c.cluster_id);
+      const soilLabel = dicts[currentLang]?.soils?.[c.soil_type] || c.soil_type.replace("_", " ");
+      opt.textContent = `${c.cluster_name} (${soilLabel})`;
+      if (c.cluster_id === currentClusterId) opt.selected = true;
+      optgroup.appendChild(opt);
+    });
+    select.appendChild(optgroup);
+  });
+
+  if (!filtered.some((c) => c.cluster_id === currentClusterId)) {
+    currentClusterId = filtered[0].cluster_id;
+  }
+  select.value = String(currentClusterId);
+}
+
 function openClusterModal() {
   const modal = document.getElementById("clusterModal");
   if (!modal) return;
   modal.style.display = "flex";
-  document.querySelectorAll(".modal-tab").forEach(t => {
+  document.querySelectorAll(".modal-tab").forEach((t) => {
     if (t.dataset.tabState === "all") t.classList.add("active");
     else t.classList.remove("active");
   });
@@ -438,198 +535,138 @@ function renderClusterModalGrid(filterState = "all") {
 
   const clusters = filterState === "all"
     ? allClusters
-    : allClusters.filter(c => c.state === filterState);
+    : allClusters.filter((c) => c.state === filterState);
 
-  const soilWord = window.TRANSLATIONS[currentLang]?.modal?.soil_label || "Soil:";
-  const gpsWord = window.TRANSLATIONS[currentLang]?.modal?.gps_label || "GPS:";
-  const activeWord = window.TRANSLATIONS[currentLang]?.modal?.active_badge || "✓ Active";
-  const ayacutWord = window.TRANSLATIONS[currentLang]?.weather?.ayacut_prefix || "Ayacut: ";
+  const dicts = window.TRANSLATIONS || {};
+  const soilWord = dicts[currentLang]?.modal?.soil_label || "Soil:";
+  const gpsWord = dicts[currentLang]?.modal?.gps_label || "GPS:";
+  const activeWord = dicts[currentLang]?.modal?.active_badge || "✓ Active";
+  const quotaWord = dicts[currentLang]?.planner?.canal_quota_label || "Quota:";
 
-  clusters.forEach(c => {
-    const isSelected = c.region_name === currentClusterName;
-    const soilLabel = window.TRANSLATIONS[currentLang]?.soils[c.soil_type] || c.soil_type.replace("_", " ");
-    const stateLabel = window.TRANSLATIONS[currentLang]?.states[c.state] || c.state;
+  clusters.forEach((c) => {
+    const isSelected = c.cluster_id === currentClusterId;
+    const soilLabel = dicts[currentLang]?.soils?.[c.soil_type] || c.soil_type.replace("_", " ");
+    const stateLabel = dicts[currentLang]?.states?.[c.state] || c.state;
 
     const card = document.createElement("div");
     card.className = `cluster-card-item ${isSelected ? "selected" : ""}`;
     card.innerHTML = `
       <div class="cluster-card-header">
         <div>
-          <div class="cluster-card-title">${c.region_name}</div>
-          <div class="cluster-card-assoc">${ayacutWord}${c.association_name || "Farm Command"}</div>
+          <div class="cluster-card-title">${c.cluster_name}</div>
+          <div class="cluster-card-assoc">${quotaWord} ${formatNumber(c.association_water_quota_liters)} L</div>
         </div>
         <span class="meta-pill state-pill" style="font-size: 11px;">${stateLabel}</span>
       </div>
       <div class="cluster-card-details">
         <span><b>${soilWord}</b> ${soilLabel}</span>
         <span><b>${gpsWord}</b> ${Number(c.latitude).toFixed(2)}°N, ${Number(c.longitude).toFixed(2)}°E</span>
-        ${isSelected ? `<span style="background: var(--accent-forest); color: #fff; font-weight: bold; border-color: var(--accent-forest);">${activeWord}</span>` : ''}
+        ${isSelected ? `<span style="background: var(--accent-forest); color: #fff; font-weight: bold; border-color: var(--accent-forest);">${activeWord}</span>` : ""}
       </div>
     `;
 
     card.addEventListener("click", () => {
-      selectClusterByName(c.region_name);
+      currentClusterId = c.cluster_id;
+      const stateFilter = document.getElementById("stateFilter");
+      if (stateFilter && stateFilter.value !== "all" && stateFilter.value !== c.state) {
+        stateFilter.value = "all";
+        activeStateFilter = "all";
+      }
+      renderClusterDropdown();
+      loadClusterDashboard(currentClusterId);
       closeClusterModal();
+      showToast(`Loaded ${c.cluster_name}`);
     });
-
     grid.appendChild(card);
   });
 }
 
-function selectClusterByName(clusterName) {
-  currentClusterName = clusterName;
-  const select = document.getElementById("clusterSelect");
-  if (select) select.value = clusterName;
-  const stateFilter = document.getElementById("stateFilter");
-  const targetObj = allClusters.find(c => c.region_name === clusterName);
-  if (targetObj && stateFilter && stateFilter.value !== "all" && stateFilter.value !== targetObj.state) {
-    stateFilter.value = "all";
-    activeStateFilter = "all";
-    renderClusterDropdown();
-  }
-  loadClusterDashboard(clusterName);
-  showToast(`Loaded ${clusterName}`);
-}
-
 // ============================================================================
-// Load Farm Clusters & Populate Dropdowns
+// Load Dashboard, Weather & MySQL Plots for Selected Cluster
 // ============================================================================
-async function loadClusters() {
-  try {
-    const res = await fetch("/api/regions");
-    if (!res.ok) throw new Error("API status " + res.status);
-    const data = await res.json();
-    if (data.regions && data.regions.length > 0) {
-      allClusters = data.regions;
-    }
-    supportedCrops = data.supported_crops || Object.keys(CROP_ICONS);
-  } catch (err) {
-    console.warn("Using built-in clusters:", err);
-  } finally {
-    renderClusterDropdown();
-    if (!lastSimulationData) {
-      loadClusterDashboard(currentClusterName);
-    }
-  }
-}
-
-function renderClusterDropdown() {
-  const select = document.getElementById("clusterSelect");
-  if (!select) return;
-  select.innerHTML = "";
-
-  const filtered = activeStateFilter === "all"
-    ? allClusters
-    : allClusters.filter(c => c.state === activeStateFilter);
-
-  if (filtered.length === 0) {
-    const opt = document.createElement("option");
-    opt.value = "";
-    opt.textContent = "No clusters found";
-    select.appendChild(opt);
-    return;
-  }
-
-  // Group by State
-  const byState = {};
-  filtered.forEach(c => {
-    if (!byState[c.state]) byState[c.state] = [];
-    byState[c.state].push(c);
-  });
-
-  Object.keys(byState).sort().forEach(stateName => {
-    const optgroup = document.createElement("optgroup");
-    const translatedState = window.TRANSLATIONS[currentLang]?.states?.[stateName] || stateName;
-    optgroup.label = `📍 ${translatedState}`;
-
-    byState[stateName].forEach(c => {
-      const opt = document.createElement("option");
-      opt.value = c.region_name;
-      const soilLabel = window.TRANSLATIONS[currentLang]?.soils[c.soil_type] || c.soil_type.replace("_", " ");
-      opt.textContent = `${c.region_name} (${soilLabel})`;
-      if (c.region_name === currentClusterName) opt.selected = true;
-      optgroup.appendChild(opt);
-    });
-
-    select.appendChild(optgroup);
-  });
-
-  if (!currentClusterName || !filtered.some(c => c.region_name === currentClusterName)) {
-    currentClusterName = filtered[0].region_name;
-  }
-
-  select.value = currentClusterName;
-}
-
-// ============================================================================
-// Load Dashboard & Default Plots for Selected Farm Cluster
-// ============================================================================
-async function loadClusterDashboard(clusterName) {
+async function loadClusterDashboard(clusterId) {
   const reqId = ++activeDashboardRequestId;
   try {
-    const res = await fetch(`/api/region/${encodeURIComponent(clusterName)}/dashboard`);
+    const res = await fetch(
+      `/api/clusters/${clusterId}/dashboard?stakeholder_role=${encodeURIComponent(stakeholderRole)}`
+    );
     if (!res.ok) throw new Error("Dashboard API returned " + res.status);
     const data = await res.json();
     if (reqId !== activeDashboardRequestId) return;
-    if (data.cluster && data.cluster.region_name !== currentClusterName) return;
+
+    currentClusterObj = data.cluster;
+    currentClusterId = data.cluster.cluster_id;
+
+    if (stakeholderRole === "Association_Officer") {
+      setAvailableWaterUI(parseFloat(data.cluster.association_water_quota_liters) || 150000);
+    }
+
+    if (data.supported_crops && data.supported_crops.length > 0) {
+      supportedCrops = data.supported_crops;
+    }
 
     renderClusterMeta(data.cluster, data.database_backend);
     renderLiveWeatherRibbon(data.weather);
 
-    // Pre-populate farmer plots from cluster defaults on first load or cluster switch
-    farmerPlots = (data.default_plots || []).map((p, idx) => ({
-      plot_id: p.plot_id || `Plot_${idx + 1}`,
-      crop_type: p.crop_type,
-      growth_stage: p.growth_stage,
-      area_acres: parseFloat(p.area_acres) || 2.0,
-      custom_soil_moisture: p.custom_soil_moisture || null
-    }));
-
-    if (data.supported_crops) {
-      supportedCrops = data.supported_crops;
+    const quotaEl = document.getElementById("officerQuotaValue");
+    if (quotaEl) {
+      quotaEl.textContent = `${formatNumber(data.cluster.association_water_quota_liters)} L`;
     }
 
+    farmerPlots = (data.db_plots || []).map((p) => ({
+      plot_id: p.plot_id,
+      farmer_name: p.farmer_name,
+      crop_code: p.crop_code,
+      growth_stage: p.growth_stage,
+      area_acres: parseFloat(p.area_acres) || 1.5,
+      soil_moisture_root: p.soil_moisture_root !== null ? parseFloat(p.soil_moisture_root) : 0.35
+    }));
+
     renderFarmerFieldsConfigTable();
-    await Promise.all([
-      simulateAllocation(),
-      loadFutureCrops(clusterName)
-    ]);
+    renderSimulationResults({
+      cluster_id: data.cluster.cluster_id,
+      cluster_name: data.cluster.cluster_name,
+      water_budget: data.water_budget,
+      summary: data.summary,
+      plots: data.plots
+    });
+    renderIrrigationLogs(data.recent_logs || []);
+
+    loadFutureCrops(clusterId);
   } catch (err) {
     console.error("Cluster dashboard load failed:", err);
-    showToast("Failed to load cluster data");
+    showToast("Failed to load cluster data from MySQL");
   }
 }
 
 function renderClusterMeta(c, dbType) {
   lastClusterMeta = { cluster: c, dbType };
-  document.getElementById("clusterNameTitle").textContent = c.region_name;
+  const dicts = window.TRANSLATIONS || {};
+  document.getElementById("clusterNameTitle").textContent = c.cluster_name;
 
-  const ayacutLabel = window.TRANSLATIONS[currentLang]?.weather?.ayacut_prefix || "Ayacut: ";
-  document.getElementById("clusterAssocName").textContent = `${ayacutLabel}${c.association_name}`;
+  const quotaWord = dicts[currentLang]?.planner?.canal_quota_label || "Association Canal Quota:";
+  document.getElementById("clusterAssocName").textContent = `${quotaWord} ${formatNumber(c.association_water_quota_liters)} L`;
 
-  const stateLabel = window.TRANSLATIONS[currentLang]?.states[c.state] || c.state;
+  const stateLabel = dicts[currentLang]?.states?.[c.state] || c.state;
   document.getElementById("clusterStatePill").textContent = stateLabel;
+  document.getElementById("clusterCoords").textContent = `${Number(c.latitude).toFixed(2)}°N, ${Number(c.longitude).toFixed(2)}°E`;
 
-  document.getElementById("clusterCoords").textContent = `${c.latitude.toFixed(2)}°N, ${c.longitude.toFixed(2)}°E`;
-
-  const soilLabel = window.TRANSLATIONS[currentLang]?.soils[c.soil_type] || c.soil_type.replace("_", " ");
+  const soilLabel = dicts[currentLang]?.soils?.[c.soil_type] || c.soil_type.replace("_", " ");
   document.getElementById("clusterSoil").textContent = soilLabel;
-
-  const storeLabel = window.TRANSLATIONS[currentLang]?.weather?.db_store || "Database Store";
-  document.getElementById("dbSourceVal").textContent = `${dbType} Local Store`;
+  document.getElementById("dbSourceVal").textContent = `${dbType} (${c.cluster_id ? "crop_regional_db" : "DB"})`;
 }
 
 function renderLiveWeatherRibbon(w) {
   lastWeatherData = w;
-  const sourceLabel = w.is_live 
-    ? (window.TRANSLATIONS[currentLang]?.weather?.source_live || "Live Open-Meteo Satellite Feed")
-    : (window.TRANSLATIONS[currentLang]?.weather?.source_cache || "Fallback Database Cache");
+  const dicts = window.TRANSLATIONS || {};
+  const sourceLabel = w.is_live
+    ? (dicts[currentLang]?.weather?.source_live || "Live Open-Meteo Satellite Feed")
+    : (dicts[currentLang]?.weather?.source_cache || "Fallback Cache");
   document.getElementById("weatherSourceBadge").textContent = sourceLabel;
 
-  const latSuffix = window.TRANSLATIONS[currentLang]?.weather?.latency_suffix || "ms latency";
+  const latSuffix = dicts[currentLang]?.weather?.latency_suffix || "ms latency";
   document.getElementById("weatherLatencyBadge").textContent = `${w.client_latency_ms || 115} ${latSuffix}`;
-
-  document.getElementById("weatherDateBadge").textContent = w.today_date || (window.TRANSLATIONS[currentLang]?.weather?.today || "Today");
+  document.getElementById("weatherDateBadge").textContent = w.today_date || (dicts[currentLang]?.weather?.today || "Today");
 
   document.getElementById("wTemp").textContent = `${w.temp_max}° / ${w.temp_min}°C`;
   document.getElementById("wHumidity").textContent = `${w.humidity}%`;
@@ -642,127 +679,285 @@ function renderLiveWeatherRibbon(w) {
 }
 
 // ============================================================================
-// Interactive Field Plot Table (Add / Edit / Remove)
+// MySQL CRUD Operations on Farmer Plots (POST / PUT / DELETE)
 // ============================================================================
 function renderFarmerFieldsConfigTable() {
   const tbody = document.getElementById("farmerFieldsConfigTbody");
   if (!tbody) return;
   tbody.innerHTML = "";
 
+  const dicts = window.TRANSLATIONS || {};
+
   if (farmerPlots.length === 0) {
-    const emptyMsg = currentLang === "te"
-      ? "పొలాల వివరాలు నమోదు కాలేదు. ప్రణాళిక ప్రారంభించడానికి పైన '+ పొలాన్ని చేర్చండి' క్లిక్ చేయండి."
-      : (currentLang === "hi"
-          ? "कोई खेत कॉन्फ़िगर नहीं किया गया। योजना शुरू करने के लिए ऊपर '+ खेत जोड़ें' पर क्लिक करें।"
-          : "No field plots configured. Click '+ Add Field Plot' above to begin planning.");
-    tbody.innerHTML = `<tr><td colspan="5" style="text-align:center; padding: 20px; color: var(--text-muted);">${emptyMsg}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; padding: 20px; color: var(--text-muted);">No plots found in MySQL for this cluster. Click '+ Add Field Plot' to insert one.</td></tr>`;
     return;
   }
 
-  farmerPlots.forEach((p, idx) => {
+  for (let idx = 0; idx < farmerPlots.length; idx++) {
+    const p = farmerPlots[idx];
     const tr = document.createElement("tr");
 
-    // Crop select options - localized display, original English value
-    const cropOptions = supportedCrops.map(c => {
-      const translatedCrop = window.TRANSLATIONS[currentLang]?.crops[c] || c.replace("_", " ");
-      return `<option value="${c}" ${c === p.crop_type ? "selected" : ""}>
-        ${CROP_ICONS[c] || "🌱"} ${translatedCrop}
-      </option>`;
+    const cropOptions = supportedCrops.map((c) => {
+      const translatedCrop = dicts[currentLang]?.crops?.[c] || c.replace("_", " ");
+      return `<option value="${c}" ${c === p.crop_code ? "selected" : ""}>${CROP_ICONS[c] || "🌱"} ${translatedCrop}</option>`;
     }).join("");
 
-    // Stage select options - localized display, original English value
-    const stageOptions = GROWTH_STAGES.map(s => {
-      const translatedStage = window.TRANSLATIONS[currentLang]?.stages[s] || s.replace("_", " ");
+    const stageOptions = GROWTH_STAGES.map((s) => {
+      const translatedStage = dicts[currentLang]?.stages?.[s] || s.replace("_", " ");
       return `<option value="${s}" ${s === p.growth_stage ? "selected" : ""}>${translatedStage}</option>`;
     }).join("");
 
     const acLabel = currentLang === "te" ? "ఎక." : (currentLang === "hi" ? "एकड़" : "ac");
-    const removeBtnTitle = window.TRANSLATIONS[currentLang]?.planner?.btn_remove || "Remove";
+    const editTitle = dicts[currentLang]?.planner?.btn_edit || "Edit";
+    const removeTitle = dicts[currentLang]?.planner?.btn_remove || "Remove";
 
     tr.innerHTML = `
+      <td><strong>#${p.plot_id}</strong></td>
       <td>
-        <input type="text" class="table-input" value="${p.plot_id}" style="width: 100px;" onchange="updatePlotField(${idx}, 'plot_id', this.value)" />
+        <input type="text" class="table-input" value="${p.farmer_name}" style="width: 150px;"
+               onchange="inlineUpdatePlot(${idx}, 'farmer_name', this.value)" />
       </td>
       <td>
-        <select class="table-input" onchange="updatePlotField(${idx}, 'crop_type', this.value)">
+        <select class="table-input" onchange="inlineUpdatePlot(${idx}, 'crop_code', this.value)">
           ${cropOptions}
         </select>
       </td>
       <td>
-        <select class="table-input" onchange="updatePlotField(${idx}, 'growth_stage', this.value)">
+        <select class="table-input" onchange="inlineUpdatePlot(${idx}, 'growth_stage', this.value)">
           ${stageOptions}
         </select>
       </td>
       <td>
-        <input type="number" class="table-input area-input" min="0.1" max="100" step="0.1" value="${p.area_acres}" onchange="updatePlotField(${idx}, 'area_acres', parseFloat(this.value) || 1.0)" />
+        <input type="number" class="table-input area-input" min="0.1" max="100" step="0.1" value="${p.area_acres}"
+               onchange="inlineUpdatePlot(${idx}, 'area_acres', parseFloat(this.value) || 1.0)" />
         <span style="font-size: 11px; color: var(--text-muted);">${acLabel}</span>
       </td>
-      <td style="text-align: center;">
-        <button type="button" class="btn btn-danger btn-sm" onclick="removeFarmerPlot(${idx})" title="${removeBtnTitle}">
-          🗑️
-        </button>
+      <td>
+        <input type="number" class="table-input area-input" min="0.05" max="0.95" step="0.01" value="${p.soil_moisture_root}"
+               onchange="inlineUpdatePlot(${idx}, 'soil_moisture_root', parseFloat(this.value) || 0.35)" />
+      </td>
+      <td style="text-align: center; white-space: nowrap;">
+        <button type="button" class="btn btn-secondary btn-sm" onclick="openPlotModal(${idx})" title="${editTitle}">✏️</button>
+        <button type="button" class="btn btn-danger btn-sm" onclick="deletePlotFromMySQL(${p.plot_id}, ${idx})" title="${removeTitle}">🗑️</button>
       </td>
     `;
     tbody.appendChild(tr);
-  });
-}
-
-function updatePlotField(index, field, value) {
-  if (farmerPlots[index]) {
-    farmerPlots[index][field] = value;
-    simulateAllocation();
   }
 }
 
-function addNewFarmerPlot() {
-  const newId = `Field_${farmerPlots.length + 1}`;
-  farmerPlots.push({
-    plot_id: newId,
-    crop_type: "Cotton",
-    growth_stage: "Mid_Season",
-    area_acres: 2.0,
-    custom_soil_moisture: null
-  });
-  renderFarmerFieldsConfigTable();
-  simulateAllocation();
-  const msg = currentLang === "te" ? `కొత్త పొలం ${newId} చేర్చబడింది` : (currentLang === "hi" ? `नया खेत ${newId} जोड़ा गया` : `Added new plot ${newId}`);
-  showToast(msg);
+async function inlineUpdatePlot(index, field, value) {
+  const plot = farmerPlots[index];
+  if (!plot) return;
+  plot[field] = value;
+
+  try {
+    const res = await fetch(`/api/plots/${plot.plot_id}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ [field]: value })
+    });
+    if (!res.ok) {
+      const err = await res.json();
+      throw new Error(err.detail || "Update failed");
+    }
+    showToast(`Saved ${plot.farmer_name} (#${plot.plot_id}) to MySQL`);
+    simulateAllocation();
+  } catch (err) {
+    console.error("PUT /api/plots failed:", err);
+    showToast("MySQL update error: " + err.message);
+  }
 }
 
-function removeFarmerPlot(index) {
+async function deletePlotFromMySQL(plotId, index) {
   if (farmerPlots.length <= 1) {
-    const warning = currentLang === "te" ? "కనీసం ఒక పొలం నమోదు తప్పనిసరి." : (currentLang === "hi" ? "कम से कम एक खेत का होना अनिवार्य है।" : "At least one field plot is required.");
+    const warning = currentLang === "te"
+      ? "కనీసం ఒక పొలం నమోదు తప్పనిసరి."
+      : (currentLang === "hi" ? "कम से कम एक खेत का होना अनिवार्य है।" : "At least one field plot is required.");
     showToast(warning);
     return;
   }
-  const removed = farmerPlots.splice(index, 1);
-  renderFarmerFieldsConfigTable();
-  simulateAllocation();
-  const msg = currentLang === "te" ? `${removed[0].plot_id} తొలగించబడింది` : (currentLang === "hi" ? `${removed[0].plot_id} हटाया गया` : `Removed ${removed[0].plot_id}`);
-  showToast(msg);
+
+  try {
+    const res = await fetch(`/api/plots/${plotId}`, { method: "DELETE" });
+    if (!res.ok) {
+      const err = await res.json();
+      throw new Error(err.detail || "Delete failed");
+    }
+    farmerPlots.splice(index, 1);
+    renderFarmerFieldsConfigTable();
+    simulateAllocation();
+    showToast(`Deleted plot #${plotId} from MySQL`);
+  } catch (err) {
+    console.error("DELETE /api/plots failed:", err);
+    showToast("MySQL delete error: " + err.message);
+  }
 }
 
-// Make accessible to inline event handlers
-window.updatePlotField = updatePlotField;
-window.removeFarmerPlot = removeFarmerPlot;
+function populatePlotModalSelects() {
+  const cropSel = document.getElementById("plotCropSelect");
+  const stageSel = document.getElementById("plotStageSelect");
+  const dicts = window.TRANSLATIONS || {};
+
+  if (cropSel) {
+    const prevVal = cropSel.value;
+    cropSel.innerHTML = "";
+    supportedCrops.forEach((c) => {
+      const opt = document.createElement("option");
+      opt.value = c;
+      const label = dicts[currentLang]?.crops?.[c] || c.replace("_", " ");
+      opt.textContent = `${CROP_ICONS[c] || "🌱"} ${label}`;
+      cropSel.appendChild(opt);
+    });
+    if (prevVal && supportedCrops.includes(prevVal)) cropSel.value = prevVal;
+  }
+
+  if (stageSel) {
+    const prevStage = stageSel.value;
+    stageSel.innerHTML = "";
+    GROWTH_STAGES.forEach((s) => {
+      const opt = document.createElement("option");
+      opt.value = s;
+      opt.textContent = dicts[currentLang]?.stages?.[s] || s.replace("_", " ");
+      stageSel.appendChild(opt);
+    });
+    if (prevStage && GROWTH_STAGES.includes(prevStage)) stageSel.value = prevStage;
+  }
+}
+
+function openPlotModal(index = null) {
+  const modal = document.getElementById("plotCrudModal");
+  if (!modal) return;
+  populatePlotModalSelects();
+
+  const dicts = window.TRANSLATIONS || {};
+  const titleEl = document.getElementById("plotModalTitle");
+  const idInput = document.getElementById("editPlotIdInput");
+  const farmerInput = document.getElementById("plotFarmerNameInput");
+  const cropSel = document.getElementById("plotCropSelect");
+  const stageSel = document.getElementById("plotStageSelect");
+  const areaInput = document.getElementById("plotAreaInput");
+  const moistureInput = document.getElementById("plotMoistureInput");
+
+  if (index !== null && farmerPlots[index]) {
+    const p = farmerPlots[index];
+    if (titleEl) titleEl.textContent = dicts[currentLang]?.planner?.modal_edit_plot || "Edit Farmer Plot (MySQL)";
+    idInput.value = String(p.plot_id);
+    farmerInput.value = p.farmer_name;
+    cropSel.value = p.crop_code;
+    stageSel.value = p.growth_stage;
+    areaInput.value = p.area_acres;
+    moistureInput.value = p.soil_moisture_root;
+  } else {
+    if (titleEl) titleEl.textContent = dicts[currentLang]?.planner?.modal_add_plot || "Add New Farmer Plot (MySQL)";
+    idInput.value = "";
+    farmerInput.value = "";
+    cropSel.value = "Cotton";
+    stageSel.value = "Mid_Season";
+    areaInput.value = "2.0";
+    moistureInput.value = "0.35";
+  }
+
+  modal.style.display = "flex";
+}
+
+function closePlotModal() {
+  const modal = document.getElementById("plotCrudModal");
+  if (modal) modal.style.display = "none";
+}
+
+async function handlePlotFormSubmit(e) {
+  e.preventDefault();
+  const plotIdVal = document.getElementById("editPlotIdInput").value;
+  const payload = {
+    farmer_name: document.getElementById("plotFarmerNameInput").value.trim(),
+    crop_code: document.getElementById("plotCropSelect").value,
+    growth_stage: document.getElementById("plotStageSelect").value,
+    area_acres: parseFloat(document.getElementById("plotAreaInput").value) || 1.5,
+    soil_moisture_root: parseFloat(document.getElementById("plotMoistureInput").value) || 0.35
+  };
+
+  try {
+    if (plotIdVal) {
+      // UPDATE existing plot via PUT /api/plots/{plot_id}
+      const res = await fetch(`/api/plots/${plotIdVal}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.detail || "Failed to update plot");
+      }
+      const data = await res.json();
+      const idx = farmerPlots.findIndex((x) => x.plot_id === parseInt(plotIdVal, 10));
+      if (idx !== -1 && data.plot) {
+        farmerPlots[idx] = {
+          plot_id: data.plot.plot_id,
+          farmer_name: data.plot.farmer_name,
+          crop_code: data.plot.crop_code,
+          growth_stage: data.plot.growth_stage,
+          area_acres: parseFloat(data.plot.area_acres),
+          soil_moisture_root: parseFloat(data.plot.soil_moisture_root)
+        };
+      }
+      showToast(`Updated plot #${plotIdVal} in MySQL`);
+    } else {
+      // CREATE new plot via POST /api/clusters/{cluster_id}/plots
+      const res = await fetch(`/api/clusters/${currentClusterId}/plots`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.detail || "Failed to create plot");
+      }
+      const data = await res.json();
+      if (data.plot) {
+        farmerPlots.push({
+          plot_id: data.plot.plot_id,
+          farmer_name: data.plot.farmer_name,
+          crop_code: data.plot.crop_code,
+          growth_stage: data.plot.growth_stage,
+          area_acres: parseFloat(data.plot.area_acres),
+          soil_moisture_root: parseFloat(data.plot.soil_moisture_root)
+        });
+      }
+      showToast(`Added ${payload.farmer_name}'s plot to MySQL`);
+    }
+
+    closePlotModal();
+    renderFarmerFieldsConfigTable();
+    simulateAllocation();
+  } catch (err) {
+    console.error("Plot CRUD error:", err);
+    showToast("MySQL save error: " + err.message);
+  }
+}
+
+window.inlineUpdatePlot = inlineUpdatePlot;
+window.deletePlotFromMySQL = deletePlotFromMySQL;
+window.openPlotModal = openPlotModal;
 
 // ============================================================================
-// CORE: Simulate Allocation (Calls POST /api/simulate-allocation)
+// Allocation Simulation (POST /api/simulate-allocation)
 // ============================================================================
 async function simulateAllocation() {
-  if (farmerPlots.length === 0 || !currentClusterName) return;
+  if (farmerPlots.length === 0 || !currentClusterId) return;
   const reqId = ++activeSimulateRequestId;
 
   const payload = {
-    cluster_name: currentClusterName,
+    stakeholder_role: stakeholderRole,
+    cluster_id: currentClusterId,
     available_water_liters: availableWaterLiters,
     water_source_type: waterSourceType,
-    plots: farmerPlots.map(p => ({
+    plots: farmerPlots.map((p) => ({
       plot_id: p.plot_id,
-      crop_type: p.crop_type,
+      farmer_name: p.farmer_name,
+      crop_code: p.crop_code,
       growth_stage: p.growth_stage,
       area_acres: p.area_acres,
-      custom_soil_moisture: p.custom_soil_moisture
+      soil_moisture_root: p.soil_moisture_root
     }))
   };
 
@@ -772,15 +967,12 @@ async function simulateAllocation() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload)
     });
-
     if (!res.ok) {
       const err = await res.json();
       throw new Error(err.detail || "Simulation failed");
     }
-
     const data = await res.json();
     if (reqId !== activeSimulateRequestId) return;
-    if (data.cluster_name && data.cluster_name !== currentClusterName) return;
     renderSimulationResults(data);
   } catch (err) {
     console.error("Simulation error:", err);
@@ -793,8 +985,9 @@ function renderSimulationResults(data) {
   const budget = data.water_budget;
   const summary = data.summary;
   const plots = data.plots;
+  const dicts = window.TRANSLATIONS || {};
 
-  // 1. Deficit / Surplus Feedback Banner
+  // Deficit / Surplus Banner
   const banner = document.getElementById("deficitSurplusBanner");
   const iconElem = document.getElementById("feedbackIcon");
   const statusElem = document.getElementById("feedbackStatus");
@@ -803,11 +996,9 @@ function renderSimulationResults(data) {
 
   banner.className = `water-feedback-banner ${budget.water_status === "SURPLUS" ? "surplus" : "deficit"}`;
   iconElem.textContent = budget.water_status === "SURPLUS" ? "✅" : "⚠️";
-
-  const statusText = budget.water_status === "SURPLUS"
-    ? (window.TRANSLATIONS[currentLang]?.planner?.status_surplus || "SUFFICIENT WATER SUPPLY")
-    : (window.TRANSLATIONS[currentLang]?.planner?.status_deficit || "WATER DEFICIT ALERT");
-  statusElem.textContent = statusText;
+  statusElem.textContent = budget.water_status === "SURPLUS"
+    ? (dicts[currentLang]?.planner?.status_surplus || "SUFFICIENT WATER SUPPLY")
+    : (dicts[currentLang]?.planner?.status_deficit || "WATER DEFICIT ALERT");
 
   msgElem.textContent = generateFeedbackMessage(
     budget.water_status,
@@ -817,42 +1008,39 @@ function renderSimulationResults(data) {
     currentLang
   );
 
-  const demandMetText = window.TRANSLATIONS[currentLang]?.planner?.stress_met_suffix || "Stress Demand Met";
+  const demandMetText = dicts[currentLang]?.planner?.stress_met_suffix || "Stress Demand Met";
   covElem.textContent = `${budget.coverage_pct}% ${demandMetText}`;
 
-  // 2. Summary KPI Strip
+  // KPI Cards
   document.getElementById("kpiTotalAcres").textContent = summary.total_acreage;
   document.getElementById("kpiPlotCount").textContent = summary.total_plots;
 
-  const varietiesWord = window.TRANSLATIONS[currentLang]?.kpi?.varieties_unit || "crop types";
-  document.getElementById("kpiCropVarieties").textContent = `${new Set(plots.map(p => p.crop_type)).size} ${varietiesWord}`;
+  const varietiesWord = dicts[currentLang]?.kpi?.varieties_unit || "crop types";
+  document.getElementById("kpiCropVarieties").textContent = `${new Set(plots.map((p) => p.crop_code)).size} ${varietiesWord}`;
 
   document.getElementById("kpiAvgCsi").textContent = summary.farm_avg_csi.toFixed(3);
   const csiBadge = document.getElementById("kpiCsiBadge");
   const avgCsi = summary.farm_avg_csi;
+  const riskLabels = dicts[currentLang]?.risks || {};
 
-  const riskLabels = window.TRANSLATIONS[currentLang]?.risks || {};
   if (avgCsi < 0.25) {
-    csiBadge.textContent = riskLabels.Low || "Low Stress";
+    csiBadge.textContent = riskLabels.Low || "Low";
     csiBadge.className = "badge badge-low";
   } else if (avgCsi < 0.50) {
-    csiBadge.textContent = riskLabels.Moderate || "Moderate Stress";
+    csiBadge.textContent = riskLabels.Moderate || "Moderate";
     csiBadge.className = "badge badge-moderate";
   } else if (avgCsi < 0.70) {
-    csiBadge.textContent = riskLabels.High || "High Stress";
+    csiBadge.textContent = riskLabels.High || "High";
     csiBadge.className = "badge badge-high";
   } else {
-    csiBadge.textContent = riskLabels.Critical || "Critical Drought";
+    csiBadge.textContent = riskLabels.Critical || "Critical";
     csiBadge.className = "badge badge-critical";
   }
 
   document.getElementById("kpiTotalDemand").textContent = formatNumber(budget.total_recommended_liters);
   document.getElementById("kpiCoverageFooter").textContent = `Supply: ${formatNumber(budget.available_water_liters)} L (${budget.coverage_pct}%)`;
 
-  // 3. Allocation Results Table
   renderAllocationResultsTable(plots);
-
-  // 4. Update Charts
   renderRiskDonutChart(summary.risk_distribution);
   renderAllocationBarChart(plots);
 }
@@ -861,8 +1049,10 @@ function renderAllocationResultsTable(plots) {
   const tbody = document.getElementById("allocationResultsTbody");
   if (!tbody) return;
   tbody.innerHTML = "";
+  const dicts = window.TRANSLATIONS || {};
 
-  plots.forEach(p => {
+  for (let i = 0; i < plots.length; i++) {
+    const p = plots[i];
     const tr = document.createElement("tr");
 
     let rankClass = "rank-badge";
@@ -870,10 +1060,10 @@ function renderAllocationResultsTable(plots) {
     else if (p.priority_rank === 2) rankClass += " rank-2";
 
     const riskBadgeClass = (RISK_CONFIG[p.risk_level] || {}).badgeClass || "badge-moderate";
-    const icon = CROP_ICONS[p.crop_type] || "🌱";
-    const cropLabel = window.TRANSLATIONS[currentLang]?.crops[p.crop_type] || p.crop_type.replace("_", " ");
-    const stageLabel = window.TRANSLATIONS[currentLang]?.stages[p.growth_stage] || p.growth_stage.replace("_", " ");
-    const riskLabel = window.TRANSLATIONS[currentLang]?.risks[p.risk_level] || p.risk_level;
+    const icon = CROP_ICONS[p.crop_code] || "🌱";
+    const cropLabel = dicts[currentLang]?.crops?.[p.crop_code] || p.crop_code.replace("_", " ");
+    const stageLabel = dicts[currentLang]?.stages?.[p.growth_stage] || p.growth_stage.replace("_", " ");
+    const riskLabel = dicts[currentLang]?.risks?.[p.risk_level] || p.risk_level;
     const translatedDriver = translateStressDriver(p.primary_driver, currentLang);
     const depthWord = currentLang === "te" ? "లోతు" : (currentLang === "hi" ? "गहराई" : "depth");
     const shareWord = currentLang === "te" ? "వాటా" : (currentLang === "hi" ? "हिस्सा" : "share");
@@ -881,7 +1071,8 @@ function renderAllocationResultsTable(plots) {
 
     tr.innerHTML = `
       <td><span class="${rankClass}">#${p.priority_rank}</span></td>
-      <td><strong>${p.plot_id}</strong></td>
+      <td><strong>#${p.plot_id}</strong></td>
+      <td><strong>${p.farmer_name || "Farmer"}</strong></td>
       <td><span>${icon} ${cropLabel}</span></td>
       <td><span class="meta-pill" style="background:#EAE5D9; color:var(--text-main); font-size:11px;">${stageLabel}</span></td>
       <td><b>${p.area_acres}</b> ${acWord}</td>
@@ -903,27 +1094,94 @@ function renderAllocationResultsTable(plots) {
       <td class="stress-driver-cell" title="${translatedDriver}">${translatedDriver}</td>
     `;
     tbody.appendChild(tr);
-  });
+  }
 }
 
 // ============================================================================
-// Chart 1: Crop Stress Risk Distribution (Earthy Palette)
+// Association Officer Logs (POST / GET /api/clusters/{cluster_id}/logs)
+// ============================================================================
+async function saveAllocationScheduleLog() {
+  if (!currentClusterId) return;
+  if (!lastSimulationData || lastSimulationData.water_budget.available_water_liters !== availableWaterLiters) {
+    await simulateAllocation();
+  }
+  if (!lastSimulationData) return;
+
+  const payload = {
+    stakeholder_role: stakeholderRole,
+    total_water_allocated_liters: availableWaterLiters,
+    avg_csi: lastSimulationData.summary.farm_avg_csi,
+    plots_served: lastSimulationData.summary.total_plots
+  };
+
+  try {
+    const res = await fetch(`/api/clusters/${currentClusterId}/logs`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    });
+    if (!res.ok) {
+      const err = await res.json();
+      throw new Error(err.detail || "Failed to save log");
+    }
+    showToast("Saved allocation schedule to MySQL irrigation_logs");
+    loadIrrigationLogs(currentClusterId);
+  } catch (err) {
+    console.error("Save log error:", err);
+    showToast("Error saving log: " + err.message);
+  }
+}
+
+async function loadIrrigationLogs(clusterId) {
+  try {
+    const res = await fetch(`/api/clusters/${clusterId}/logs`);
+    if (!res.ok) return;
+    const data = await res.json();
+    renderIrrigationLogs(data.logs || []);
+  } catch (err) {
+    console.warn("Failed to load logs:", err);
+  }
+}
+
+function renderIrrigationLogs(logs) {
+  lastLogsData = logs;
+  const tbody = document.getElementById("irrigationLogsTbody");
+  if (!tbody) return;
+  tbody.innerHTML = "";
+  const dicts = window.TRANSLATIONS || {};
+
+  if (!logs || logs.length === 0) {
+    const emptyText = dicts[currentLang]?.planner?.no_logs || "No allocation schedules logged for this cluster yet.";
+    tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; padding: 14px; color: var(--text-muted);">${emptyText}</td></tr>`;
+    return;
+  }
+
+  for (let i = 0; i < logs.length; i++) {
+    const log = logs[i];
+    const tr = document.createElement("tr");
+    tr.innerHTML = `
+      <td><strong>#${log.log_id}</strong></td>
+      <td>${log.created_at || "—"}</td>
+      <td><span class="meta-pill" style="background:#EAE5D9; color:var(--text-main); font-size:11px;">${log.stakeholder_role}</span></td>
+      <td><strong>${formatNumber(log.total_water_allocated_liters)} L</strong></td>
+      <td><b>${Number(log.avg_csi).toFixed(3)}</b></td>
+      <td>${log.plots_served}</td>
+    `;
+    tbody.appendChild(tr);
+  }
+}
+
+// ============================================================================
+// Charts (Risk Donut + Allocation Bar + 14-Day Forecast)
 // ============================================================================
 function renderRiskDonutChart(riskDist) {
   const ctx = document.getElementById("riskChart").getContext("2d");
-  if (riskChartInstance) {
-    riskChartInstance.destroy();
-  }
+  if (riskChartInstance) riskChartInstance.destroy();
 
+  const dicts = window.TRANSLATIONS || {};
   const rawLabels = ["Low", "Moderate", "High", "Critical"];
-  const displayLabels = rawLabels.map(l => window.TRANSLATIONS[currentLang]?.risks[l] || l);
-  const counts = rawLabels.map(l => riskDist[l] || 0);
-  const colors = [
-    EARTHY_PALETTE.low,
-    EARTHY_PALETTE.amber,
-    EARTHY_PALETTE.terracotta,
-    EARTHY_PALETTE.rust
-  ];
+  const displayLabels = rawLabels.map((l) => dicts[currentLang]?.risks?.[l] || l);
+  const counts = rawLabels.map((l) => riskDist[l] || 0);
 
   riskChartInstance = new Chart(ctx, {
     type: "doughnut",
@@ -931,7 +1189,7 @@ function renderRiskDonutChart(riskDist) {
       labels: displayLabels,
       datasets: [{
         data: counts,
-        backgroundColor: colors,
+        backgroundColor: [EARTHY_PALETTE.low, EARTHY_PALETTE.amber, EARTHY_PALETTE.terracotta, EARTHY_PALETTE.rust],
         borderColor: "#FFFFFF",
         borderWidth: 2,
         hoverOffset: 6
@@ -948,11 +1206,6 @@ function renderRiskDonutChart(riskDist) {
             font: { size: 12, weight: "bold", family: "'Plus Jakarta Sans', 'Noto Sans Telugu', 'Noto Sans Devanagari', sans-serif" },
             padding: 14
           }
-        },
-        tooltip: {
-          callbacks: {
-            label: (ctx) => ` ${ctx.label}: ${ctx.raw} Plots`
-          }
         }
       },
       cutout: "68%"
@@ -960,24 +1213,15 @@ function renderRiskDonutChart(riskDist) {
   });
 }
 
-// ============================================================================
-// Chart 2: Water Allocation vs Area Bar Chart (Earthy Palette)
-// ============================================================================
 function renderAllocationBarChart(plots) {
   const ctx = document.getElementById("allocationChart").getContext("2d");
-  if (allocationChartInstance) {
-    allocationChartInstance.destroy();
-  }
+  if (allocationChartInstance) allocationChartInstance.destroy();
 
-  const labels = plots.map(p => {
-    const cName = window.TRANSLATIONS[currentLang]?.crops[p.crop_type] || p.crop_type.replace("_", " ");
-    return `${p.plot_id} (${cName})`;
+  const dicts = window.TRANSLATIONS || {};
+  const labels = plots.map((p) => {
+    const cName = dicts[currentLang]?.crops?.[p.crop_code] || p.crop_code.replace("_", " ");
+    return `#${p.plot_id} (${cName})`;
   });
-  const allocated = plots.map(p => p.allocated_liters);
-  const areas = plots.map(p => p.area_acres);
-
-  const waterBarLabel = window.TRANSLATIONS[currentLang]?.charts?.alloc_bar_label || "Allocated Water (L)";
-  const areaLineLabel = window.TRANSLATIONS[currentLang]?.charts?.area_line_label || "Field Area (Acres)";
 
   allocationChartInstance = new Chart(ctx, {
     type: "bar",
@@ -985,8 +1229,8 @@ function renderAllocationBarChart(plots) {
       labels: labels,
       datasets: [
         {
-          label: waterBarLabel,
-          data: allocated,
+          label: dicts[currentLang]?.charts?.alloc_bar_label || "Allocated Water (L)",
+          data: plots.map((p) => p.allocated_liters),
           backgroundColor: "rgba(76, 84, 61, 0.85)",
           borderColor: EARTHY_PALETTE.moss,
           borderWidth: 1,
@@ -994,8 +1238,8 @@ function renderAllocationBarChart(plots) {
           yAxisID: "y"
         },
         {
-          label: areaLineLabel,
-          data: areas,
+          label: dicts[currentLang]?.charts?.area_line_label || "Field Area (Acres)",
+          data: plots.map((p) => p.area_acres),
           type: "line",
           borderColor: EARTHY_PALETTE.amber,
           backgroundColor: "rgba(198, 139, 56, 0.2)",
@@ -1009,10 +1253,7 @@ function renderAllocationBarChart(plots) {
     options: {
       responsive: true,
       maintainAspectRatio: false,
-      interaction: {
-        mode: "index",
-        intersect: false
-      },
+      interaction: { mode: "index", intersect: false },
       scales: {
         x: {
           ticks: { color: EARTHY_PALETTE.charcoal, font: { size: 11, weight: "600", family: "'Plus Jakarta Sans', 'Noto Sans Telugu', 'Noto Sans Devanagari', sans-serif" } },
@@ -1021,10 +1262,7 @@ function renderAllocationBarChart(plots) {
         y: {
           type: "linear",
           position: "left",
-          ticks: {
-            color: EARTHY_PALETTE.moss,
-            callback: (v) => `${(v / 1000).toFixed(0)}k L`
-          },
+          ticks: { color: EARTHY_PALETTE.moss, callback: (v) => `${(v / 1000).toFixed(0)}k L` },
           grid: { color: "rgba(164, 176, 146, 0.3)" }
         },
         y1: {
@@ -1045,16 +1283,15 @@ function renderAllocationBarChart(plots) {
 }
 
 // ============================================================================
-// Section 3: 14-Day Forecast & Future Crop Suitability
+// Section 2: 14-Day Forecast & Top 5 Future Crops
 // ============================================================================
-async function loadFutureCrops(clusterName) {
+async function loadFutureCrops(clusterId) {
   const reqId = ++activeFutureCropsRequestId;
   try {
-    const res = await fetch(`/api/region/${encodeURIComponent(clusterName)}/future-crops`);
+    const res = await fetch(`/api/clusters/${clusterId}/future-crops`);
     if (!res.ok) throw new Error("Future crops API returned " + res.status);
     const data = await res.json();
     if (reqId !== activeFutureCropsRequestId) return;
-    if (data.cluster_name && data.cluster_name !== currentClusterName) return;
 
     renderForecastChart(data.forecast_14d, data.projected_metrics);
     renderFutureCropsList(data.top_future_crops);
@@ -1067,9 +1304,10 @@ function renderForecastChart(forecast, metrics) {
   lastForecastData = forecast;
   lastProjectedMetrics = metrics;
 
-  const tmaxWord = window.TRANSLATIONS[currentLang]?.charts?.avg_tmax_label || "Avg Temp Max:";
-  const rainWord = window.TRANSLATIONS[currentLang]?.charts?.total_rain_label || "Total Rain (14d):";
-  const et0Word = window.TRANSLATIONS[currentLang]?.charts?.et0_label || "ET0 Demand:";
+  const dicts = window.TRANSLATIONS || {};
+  const tmaxWord = dicts[currentLang]?.charts?.avg_tmax_label || "Avg Temp Max:";
+  const rainWord = dicts[currentLang]?.charts?.total_rain_label || "Total Rain (14d):";
+  const et0Word = dicts[currentLang]?.charts?.et0_label || "ET0 Demand:";
   const netDeficitWord = currentLang === "te" ? "నికర లోటు:" : (currentLang === "hi" ? "शुद्ध कमी:" : "Water Balance:");
 
   const pillsWrap = document.getElementById("forecastPills");
@@ -1081,18 +1319,12 @@ function renderForecastChart(forecast, metrics) {
   `;
 
   const ctx = document.getElementById("forecastChart").getContext("2d");
-  if (forecastChartInstance) {
-    forecastChartInstance.destroy();
-  }
+  if (forecastChartInstance) forecastChartInstance.destroy();
 
-  const labels = forecast.map(f => {
+  const labels = forecast.map((f) => {
     const parts = f.date.split("-");
     return `${parts[1]}/${parts[2]}`;
   });
-
-  const tmax = forecast.map(f => f.temp_max);
-  const rain = forecast.map(f => f.rainfall);
-  const et0 = forecast.map(f => f.et0);
 
   const tmaxLabel = currentLang === "te" ? "గరిష్ట ఉష్ణోగ్రత (°C)" : (currentLang === "hi" ? "अधिकतम तापमान (°C)" : "Projected Max Temp (°C)");
   const rainLabel = currentLang === "te" ? "వర్షపాతం (మి.మీ)" : (currentLang === "hi" ? "वर्षा (मिमी)" : "Precipitation (mm)");
@@ -1105,7 +1337,7 @@ function renderForecastChart(forecast, metrics) {
       datasets: [
         {
           label: tmaxLabel,
-          data: tmax,
+          data: forecast.map((f) => f.temp_max),
           type: "line",
           borderColor: EARTHY_PALETTE.terracotta,
           backgroundColor: "rgba(184, 93, 59, 0.15)",
@@ -1116,7 +1348,7 @@ function renderForecastChart(forecast, metrics) {
         },
         {
           label: rainLabel,
-          data: rain,
+          data: forecast.map((f) => f.rainfall),
           backgroundColor: "rgba(76, 84, 61, 0.8)",
           borderColor: EARTHY_PALETTE.moss,
           borderWidth: 1,
@@ -1125,7 +1357,7 @@ function renderForecastChart(forecast, metrics) {
         },
         {
           label: et0Label,
-          data: et0,
+          data: forecast.map((f) => f.et0),
           backgroundColor: "rgba(164, 176, 146, 0.7)",
           borderColor: EARTHY_PALETTE.sage,
           borderWidth: 1,
@@ -1137,10 +1369,7 @@ function renderForecastChart(forecast, metrics) {
     options: {
       responsive: true,
       maintainAspectRatio: false,
-      interaction: {
-        mode: "index",
-        intersect: false
-      },
+      interaction: { mode: "index", intersect: false },
       scales: {
         x: {
           ticks: { color: EARTHY_PALETTE.charcoal, font: { size: 10, family: "'Plus Jakarta Sans', 'Noto Sans Telugu', 'Noto Sans Devanagari', sans-serif" } },
@@ -1176,27 +1405,26 @@ function renderFutureCropsList(crops) {
   const container = document.getElementById("futureCropsList");
   if (!container) return;
   container.innerHTML = "";
+  const dicts = window.TRANSLATIONS || {};
 
   if (!crops || crops.length === 0) {
-    const emptyMsg = currentLang === "te"
-      ? "సిఫార్సు చేయడానికి అనువైన పంటలు అందుబాటులో లేవు."
-      : (currentLang === "hi" ? "कोई अनुशंसित फसल उपलब्ध नहीं है।" : "No future crop recommendations available.");
-    container.innerHTML = `<div class="loading-state">${emptyMsg}</div>`;
+    container.innerHTML = `<div class="loading-state">No crop recommendations available.</div>`;
     return;
   }
 
-  const fitWord = window.TRANSLATIONS[currentLang]?.charts?.fit_suffix || "Fit";
-  const projCsiWord = window.TRANSLATIONS[currentLang]?.charts?.proj_csi || "Projected CSI:";
-  const riskWord = window.TRANSLATIONS[currentLang]?.charts?.risk || "Risk:";
-  const heatTolWord = window.TRANSLATIONS[currentLang]?.charts?.heat_tol || "Heat Tol:";
+  const fitWord = dicts[currentLang]?.charts?.fit_suffix || "Fit";
+  const projCsiWord = dicts[currentLang]?.charts?.proj_csi || "Projected CSI:";
+  const riskWord = dicts[currentLang]?.charts?.risk || "Risk:";
+  const heatTolWord = dicts[currentLang]?.charts?.heat_tol || "Heat Tol:";
 
-  crops.forEach((c, idx) => {
+  for (let idx = 0; idx < crops.length; idx++) {
+    const c = crops[idx];
     const card = document.createElement("div");
     card.className = "crop-card";
-    const icon = CROP_ICONS[c.crop_type] || "🌱";
+    const icon = CROP_ICONS[c.crop_code] || "🌱";
     const badgeClass = (RISK_CONFIG[c.risk_level] || {}).badgeClass || "badge-low";
-    const cropLabel = window.TRANSLATIONS[currentLang]?.crops[c.crop_type] || c.crop_type.replace("_", " ");
-    const riskLabel = window.TRANSLATIONS[currentLang]?.risks[c.risk_level] || c.risk_level;
+    const cropLabel = dicts[currentLang]?.crops?.[c.crop_code] || c.crop_code.replace("_", " ");
+    const riskLabel = dicts[currentLang]?.risks?.[c.risk_level] || c.risk_level;
     const translatedReasoning = translateFutureReasoning(c.reasoning, currentLang);
 
     card.innerHTML = `
@@ -1209,12 +1437,10 @@ function renderFutureCropsList(crops) {
         <span>${riskWord} <span class="badge ${badgeClass}">${riskLabel}</span></span>
         <span>${heatTolWord} <b>${c.temp_tolerance}°C</b></span>
       </div>
-      <div class="crop-card-rationale">
-        ${translatedReasoning}
-      </div>
+      <div class="crop-card-rationale">${translatedReasoning}</div>
     `;
     container.appendChild(card);
-  });
+  }
 }
 
 // ============================================================================
