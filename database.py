@@ -44,6 +44,11 @@ def get_connection(include_db: bool = True):
     }
     if include_db:
         config["database"] = DB_NAME
+    if os.getenv("DB_SSL", "false").lower() == "true":
+        config["ssl_disabled"] = False
+        ssl_ca = os.getenv("DB_SSL_CA")
+        if ssl_ca:
+            config["ssl_ca"] = ssl_ca
     return mysql.connector.connect(**config)
 
 
