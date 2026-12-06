@@ -1398,88 +1398,8 @@ body {
 }
 
 /* =========================================================================
-   Dual Stakeholder Mode Switcher & Association Officer Controls
+   Saved Farmer Irrigation Schedules / Logs Card
    ========================================================================= */
-.section-header-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  flex-wrap: wrap;
-  gap: 12px;
-}
-
-.role-switcher-pill {
-  display: inline-flex;
-  background: var(--bg-page);
-  border: 1px solid var(--border-muted);
-  border-radius: var(--radius-md);
-  padding: 4px;
-  gap: 4px;
-  box-shadow: var(--shadow-sm);
-}
-
-.role-btn {
-  background: transparent;
-  border: none;
-  color: var(--text-muted);
-  font-size: 12px;
-  font-weight: 700;
-  padding: 7px 14px;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  transition: all 0.2s ease;
-  font-family: inherit;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.role-btn:hover {
-  color: var(--text-main);
-  background: rgba(164, 176, 146, 0.2);
-}
-
-.role-btn.active {
-  background: var(--accent-forest);
-  color: #FFFFFF;
-  box-shadow: 0 2px 6px rgba(49, 44, 24, 0.2);
-}
-
-.officer-quota-strip {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px;
-  background: rgba(164, 176, 146, 0.22);
-  border: 1px solid var(--border-muted);
-  border-radius: var(--radius-md);
-  padding: 12px 16px;
-  margin-bottom: 14px;
-}
-
-.officer-quota-info {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.officer-quota-badge {
-  background: var(--primary-dark);
-  color: #F6F3EC;
-  font-size: 11px;
-  font-weight: 700;
-  padding: 4px 10px;
-  border-radius: var(--radius-sm);
-}
-
-.officer-quota-value {
-  font-size: 15px;
-  font-weight: 800;
-  color: var(--accent-forest);
-}
-
 .logs-card {
   background: var(--bg-card);
   border: 1px solid var(--border-muted);

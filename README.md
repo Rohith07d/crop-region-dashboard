@@ -1,6 +1,6 @@
-# AgriStress — Regional Farmer & Association Water Allocation Tool
+# AgriStress — Farmer Water & Crop Allocation Tool
 
-A pure **MySQL + FastAPI + Vanilla HTML/CSS/JS** agronomic web application powered by **Open-Meteo Live Satellite Weather & Soil Moisture (11km ECMWF Grid)**, **Dual FAO-56 Random Forest ML Models**, **Full Field CRUD**, **Dual Stakeholder Workflows**, and **Multi-Language Support (English, తెలుగు, हिन्दी)**.
+A pure **MySQL + FastAPI + Vanilla HTML/CSS/JS** agronomic web application designed for **Individual Farmers**, powered by **Open-Meteo Live Satellite Weather & Soil Moisture (11km ECMWF Grid)**, **Dual FAO-56 Random Forest ML Models**, **Full Field CRUD**, and **Multi-Language Support (English, తెలుగు, हिन्दी)**.
 
 ---
 
@@ -10,17 +10,18 @@ A pure **MySQL + FastAPI + Vanilla HTML/CSS/JS** agronomic web application power
    - Uses `mysql-connector-python` directly with clean parameterized SQL queries (`%s` placeholders, explicit commits and closes) — zero ORMs, zero SQLite.
    - **4 Normalized Tables**:
      - `crops_master`: Exact 15 crops from `crop_stress_artifacts.joblib` with localized English, Telugu, and Hindi display names plus `kc_value`, `critical_soil_moisture`, and `max_temp_tolerance`.
-     - `farm_clusters`: 8 localized Telangana & Andhra Pradesh village/ayacut farm clusters with GPS coordinates, soil classification (`Black_Clay`, `Red_Sandy`, `Alluvial_Loam`), and `association_water_quota_liters`.
+     - `farm_clusters`: 8 localized Telangana & Andhra Pradesh farm clusters with GPS coordinates, soil classification (`Black_Clay`, `Red_Sandy`, `Alluvial_Loam`), and water capacity metadata.
      - `farmer_plots`: Farmer plot records linked via foreign keys to `farm_clusters` and `crops_master`.
-     - `irrigation_logs`: Audit log table recording stakeholder allocation schedules (`stakeholder_role`, `total_water_allocated_liters`, `avg_csi`, `plots_served`, `created_at`).
+     - `irrigation_logs`: Saved farmer irrigation schedule history (`stakeholder_role = 'Farmer'`, `total_water_allocated_liters`, `avg_csi`, `plots_served`, `created_at`).
 
-2. **Localized AP & Telangana Farm Clusters (8 Ayacut Blocks)**
+2. **Localized AP & Telangana Farm Clusters (8 Clusters)**
    - **Telangana**: Shadnagar Ayacut Cluster, Miryalaguda Canal Command, Bodhan Nizamsagar Block, Siddipet Komaticheruvu Farms.
    - **Andhra Pradesh**: Tenali Western Canal Block, Anantapur Tadipatri Drip Zone, Bhimavaram Godavari Delta Block, Nandyal KC Canal Ayacut.
 
-3. **Dual Stakeholder Workflows**
-   - **Individual Farmer Mode**: Enter/slide custom borewell or pond water supply (Liters), add/edit/delete field plots (`POST`, `PUT`, `DELETE`), and simulate live stress & prioritized irrigation distribution.
-   - **Association Officer Mode**: View full village ayacut cluster ledgers, apply the cluster's canal water quota, and click **Save Allocation Schedule** (`POST /api/clusters/{cluster_id}/logs`) to maintain an auditable MySQL schedule log.
+3. **Interactive Farmer Water & Field Workflow**
+   - Enter/slide available borewell, tank, or farm pond water supply (`Liters`), add/edit/delete field plots (`POST`, `PUT`, `DELETE` persisted in MySQL), and simulate live FAO-56 stress & prioritized water allocation.
+   - Save irrigation runs via **Save Irrigation Schedule** (`POST /api/clusters/{cluster_id}/logs`) and inspect **Saved Irrigation Schedules / Logs** directly on the dashboard.
+   - Explore 14-day Open-Meteo climate forecasts and **Top 5 Recommended Crops** ranked by projected suitability.
 
 4. **Multi-Language Accessibility (English, తెలుగు, हिन्दी)**
    - First-visit Pre-Dashboard Language Selection welcome screen (`localStorage`) plus compact navbar switcher (`EN | తెలుగు | हिन्दी`).
@@ -72,9 +73,9 @@ Open **`http://localhost:8000/`** in your browser.
 | `POST` | `/api/clusters/{cluster_id}/plots` | `INSERT INTO farmer_plots` |
 | `PUT` | `/api/plots/{plot_id}` | `UPDATE farmer_plots` |
 | `DELETE` | `/api/plots/{plot_id}` | `DELETE FROM farmer_plots` |
-| `POST` | `/api/simulate-allocation` | Live Open-Meteo + 25-feature ML inference for Farmer or Association Officer |
-| `POST` | `/api/clusters/{cluster_id}/logs` | `INSERT INTO irrigation_logs` |
-| `GET` | `/api/clusters/{cluster_id}/logs` | `SELECT` recent allocation logs for a cluster |
+| `POST` | `/api/simulate-allocation` | Live Open-Meteo + 25-feature ML inference for farmer plots |
+| `POST` | `/api/clusters/{cluster_id}/logs` | `INSERT INTO irrigation_logs` (saves farmer irrigation schedule) |
+| `GET` | `/api/clusters/{cluster_id}/logs` | `SELECT` saved farmer irrigation logs for a cluster |
 | `GET` | `/api/clusters/{cluster_id}/future-crops` | Evaluates 14-day forecast across all 15 crops and ranks Top 5 |
 
 ---

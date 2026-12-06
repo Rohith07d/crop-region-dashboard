@@ -57,12 +57,12 @@ CREATE TABLE farmer_plots (
 ) ENGINE=InnoDB;
 
 -- -----------------------------------------------------------------------------
--- 4. Irrigation Allocation Logs Table (Stakeholder Schedule Audit History)
+-- 4. Irrigation Allocation Logs Table (Farmer Schedule History)
 -- -----------------------------------------------------------------------------
 CREATE TABLE irrigation_logs (
     log_id INT AUTO_INCREMENT PRIMARY KEY,
     cluster_id INT NOT NULL,
-    stakeholder_role VARCHAR(40) NOT NULL,
+    stakeholder_role VARCHAR(40) NOT NULL DEFAULT 'Farmer',
     total_water_allocated_liters DOUBLE NOT NULL CHECK (total_water_allocated_liters >= 0),
     avg_csi DOUBLE NOT NULL CHECK (avg_csi >= 0.0 AND avg_csi <= 1.0),
     plots_served INT NOT NULL CHECK (plots_served >= 0),

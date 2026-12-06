@@ -19,13 +19,13 @@ EXPECTED_CLUSTERS = [
 
 
 def test_root_serves_html():
-    """Verify root endpoint serves the UI with stakeholder & language controls."""
+    """Verify root endpoint serves the UI with Farmer & language controls."""
     res = client.get("/")
     assert res.status_code == 200
     assert "AgriStress" in res.text
     assert "chart.js" in res.text.lower()
     assert 'id="clusterSelect"' in res.text
-    assert 'id="stakeholderRoleSwitcher"' in res.text
+    assert 'id="saveScheduleBtn"' in res.text
     assert 'id="plotCrudModal"' in res.text
 
 
@@ -42,7 +42,7 @@ def test_static_files_and_palette():
     res_js = client.get("/static/app.js")
     assert res_js.status_code == 200
     assert "simulateAllocation" in res_js.text
-    assert "switchStakeholderRole" in res_js.text
+    assert "saveAllocationScheduleLog" in res_js.text
 
 
 def test_get_clusters_mysql():
@@ -81,11 +81,13 @@ def test_get_clusters_state_filter():
 @pytest.mark.parametrize("cluster_id", list(range(1, 9)))
 def test_cluster_dashboard_all(cluster_id):
     """Verify /api/clusters/{cluster_id}/dashboard across all 8 MySQL clusters."""
-    res = client.get(f"/api/clusters/{cluster_id}/dashboard?stakeholder_role=Farmer")
+    res = client.get(f"/api/clusters/{cluster_id}/dashboard")
     assert res.status_code == 200
     data = res.json()
     assert data["status"] == "success"
     assert data["database_backend"] == "MySQL"
+    assert data["stakeholder_role"] == "Farmer"
+    assert data["water_budget"]["available_water_liters"] == 50000.0
 
     cluster = data["cluster"]
     assert cluster["cluster_id"] == cluster_id
@@ -180,12 +182,11 @@ def test_plot_crud_validation_errors():
     assert res_bad_area.status_code == 422
 
 
-def test_simulate_allocation_farmer_and_officer():
-    """Verify /api/simulate-allocation for Farmer deficit and Association Officer quota."""
+def test_simulate_allocation_farmer():
+    """Verify /api/simulate-allocation for Farmer deficit prioritization."""
     res_deficit = client.post(
         "/api/simulate-allocation",
         json={
-            "stakeholder_role": "Farmer",
             "cluster_id": 2,
             "available_water_liters": 15000.0,
             "water_source_type": "Borewell",
@@ -221,12 +222,11 @@ def test_simulate_allocation_farmer_and_officer():
 
 
 def test_irrigation_logs_endpoints():
-    """Verify POST and GET /api/clusters/{cluster_id}/logs persist in MySQL."""
+    """Verify POST and GET /api/clusters/{cluster_id}/logs persist Farmer logs in MySQL."""
     res_post = client.post(
         "/api/clusters/1/logs",
         json={
-            "stakeholder_role": "Association_Officer",
-            "total_water_allocated_liters": 150000.0,
+            "total_water_allocated_liters": 50000.0,
             "avg_csi": 0.39,
             "plots_served": 5,
         },
@@ -234,7 +234,7 @@ def test_irrigation_logs_endpoints():
     assert res_post.status_code == 201
     created_log = res_post.json()["log"]
     assert created_log["cluster_id"] == 1
-    assert created_log["stakeholder_role"] == "Association_Officer"
+    assert created_log["stakeholder_role"] == "Farmer"
 
     res_get = client.get("/api/clusters/1/logs")
     assert res_get.status_code == 200

@@ -296,10 +296,10 @@ def delete_plot(plot_id: int) -> bool:
 # -----------------------------------------------------------------------------
 def create_irrigation_log(
     cluster_id: int,
-    stakeholder_role: str,
     total_water_allocated_liters: float,
     avg_csi: float,
     plots_served: int,
+    stakeholder_role: str = "Farmer",
 ) -> Dict[str, Any]:
     """Insert an allocation schedule log into irrigation_logs."""
     conn = get_connection()

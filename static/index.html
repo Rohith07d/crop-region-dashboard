@@ -12,11 +12,11 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@400;600;700;800&family=Noto+Sans+Telugu:wght@400;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/style.css?v=4.0">
+  <link rel="stylesheet" href="/static/style.css?v=4.1">
   <!-- Chart.js CDN -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <!-- Multi-Language Translation Dictionary -->
-  <script src="/static/translations.js?v=4.0"></script>
+  <script src="/static/translations.js?v=4.1"></script>
 </head>
 <body>
 
@@ -238,42 +238,15 @@
          CORE SECTION: Interactive Farmer Water & Field Planner
          ===================================================================== -->
     <section class="dashboard-section">
-      <div class="section-header section-header-row">
-        <div>
-          <div class="section-title-wrap">
-            <span class="section-num" data-i18n="planner.section_num">01</span>
-            <h2 data-i18n="planner.section_title">Interactive Farmer Water & Field Planner</h2>
-          </div>
-          <p class="section-desc" data-i18n="planner.section_desc">Adjust your available irrigation water volume and configure your field plots to simulate real-time FAO-56 stress and optimal distribution.</p>
+      <div class="section-header">
+        <div class="section-title-wrap">
+          <span class="section-num" data-i18n="planner.section_num">01</span>
+          <h2 data-i18n="planner.section_title">Interactive Farmer Water & Field Planner</h2>
         </div>
-
-        <!-- Dual Stakeholder Mode Switcher -->
-        <div class="role-switcher-pill" id="stakeholderRoleSwitcher">
-          <button type="button" id="roleFarmerBtn" class="role-btn active" data-role="Farmer">
-            <span>🧑‍🌾</span> <span data-i18n="planner.role_farmer">Individual Farmer Mode</span>
-          </button>
-          <button type="button" id="roleOfficerBtn" class="role-btn" data-role="Association_Officer">
-            <span>🏛️</span> <span data-i18n="planner.role_officer">Association Officer Mode</span>
-          </button>
-        </div>
+        <p class="section-desc" data-i18n="planner.section_desc">Adjust your available irrigation water volume and configure your field plots to simulate real-time FAO-56 stress and optimal distribution.</p>
       </div>
 
       <div class="planner-card">
-        <!-- Association Officer Quota & Save Schedule Bar (visible in Association Officer Mode) -->
-        <div id="officerQuotaStrip" class="officer-quota-strip" style="display: none;">
-          <div class="officer-quota-info">
-            <span class="officer-quota-badge" data-i18n="planner.role_officer">Association Officer Mode</span>
-            <span style="font-size: 13px; font-weight: 600;" data-i18n="planner.canal_quota_label">Association Canal Quota:</span>
-            <span id="officerQuotaValue" class="officer-quota-value">— L</span>
-            <button type="button" id="useQuotaBtn" class="btn btn-secondary btn-sm">
-              <span>💧</span> <span data-i18n="planner.use_quota_btn">Use Cluster Canal Quota</span>
-            </button>
-          </div>
-          <button type="button" id="saveScheduleBtn" class="btn btn-primary btn-sm">
-            <span>💾</span> <span data-i18n="planner.save_schedule_btn">Save Allocation Schedule</span>
-          </button>
-        </div>
-
         <!-- Top Controls: Available Water Supply and Source -->
         <div class="planner-controls-grid">
           <!-- Water Supply Input & Slider -->
@@ -461,13 +434,16 @@
         </div>
       </div>
 
-      <!-- Association Officer Irrigation Schedule Logs Card -->
-      <div id="associationLogsCard" class="logs-card" style="display: none;">
+      <!-- Saved Farmer Irrigation Schedules / Logs Card -->
+      <div id="associationLogsCard" class="logs-card">
         <div class="logs-header">
           <div>
-            <h3 data-i18n="planner.logs_title">Association Irrigation Allocation History (MySQL Logs)</h3>
-            <span class="chart-subtitle" data-i18n="planner.logs_sub">Audit trail of saved canal & cluster water distributions</span>
+            <h3 data-i18n="planner.logs_title">Saved Irrigation Schedules / Logs</h3>
+            <span class="chart-subtitle" data-i18n="planner.logs_sub">History of saved farm water allocation schedules in MySQL</span>
           </div>
+          <button type="button" id="saveScheduleBtn" class="btn btn-primary btn-sm">
+            <span>💾</span> <span data-i18n="planner.save_schedule_btn">Save Irrigation Schedule</span>
+          </button>
         </div>
         <div class="table-responsive">
           <table class="data-table" id="irrigationLogsTable">
@@ -475,7 +451,7 @@
               <tr>
                 <th data-i18n="planner.th_log_id">Log #</th>
                 <th data-i18n="planner.th_log_time">Saved At</th>
-                <th data-i18n="planner.th_log_role">Stakeholder Role</th>
+                <th data-i18n="planner.th_log_role">Role</th>
                 <th data-i18n="planner.th_log_water">Water Allocated</th>
                 <th data-i18n="planner.th_log_csi">Avg CSI</th>
                 <th data-i18n="planner.th_log_plots">Plots Served</th>
@@ -606,6 +582,6 @@
     <p data-i18n="meta.footer">AgriStress Farmer Water & Crop Allocator • Powered by Open-Meteo High-Resolution Satellite Feed & FAO-56 Agronomic Random Forest</p>
   </footer>
 
-  <script src="/static/app.js?v=4.0"></script>
+  <script src="/static/app.js?v=4.1"></script>
 </body>
 </html>

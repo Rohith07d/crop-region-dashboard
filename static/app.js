@@ -1,7 +1,7 @@
 /**
- * AgriStress — Farmer & Association Water Allocator
+ * AgriStress — Farmer Water & Crop Allocator
  * Clean Vanilla JavaScript Frontend (No Build Tools)
- * Pure MySQL CRUD + Open-Meteo Satellite Feed + Dual Stakeholder Modes + Multi-Language (EN, TE, HI)
+ * Pure MySQL CRUD + Open-Meteo Satellite Feed + Multi-Language (EN, TE, HI)
  */
 
 // Exact 15 Crops Supported by crop_stress_artifacts.joblib
@@ -58,7 +58,6 @@ let allClusters = [...FALLBACK_CLUSTERS];
 let currentClusterId = 1;
 let currentClusterObj = FALLBACK_CLUSTERS[0];
 let activeStateFilter = "all";
-let stakeholderRole = "Farmer";
 let availableWaterLiters = 50000;
 let waterSourceType = "Borewell";
 let farmerPlots = [];
@@ -137,16 +136,6 @@ function setupEventListeners() {
       const chosenLang = btn.dataset.lang;
       if (chosenLang && ["en", "te", "hi"].includes(chosenLang)) {
         setLanguage(chosenLang);
-      }
-    });
-  });
-
-  // Dual Stakeholder Mode Switcher
-  document.querySelectorAll(".role-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const role = btn.dataset.role;
-      if (role && (role === "Farmer" || role === "Association_Officer")) {
-        switchStakeholderRole(role);
       }
     });
   });
@@ -271,19 +260,7 @@ function setupEventListeners() {
     });
   }
 
-  // Use Canal Quota Button (Association Officer)
-  const useQuotaBtn = document.getElementById("useQuotaBtn");
-  if (useQuotaBtn) {
-    useQuotaBtn.addEventListener("click", () => {
-      if (currentClusterObj) {
-        const quota = parseFloat(currentClusterObj.association_water_quota_liters) || 150000;
-        setAvailableWaterUI(quota);
-        simulateAllocation();
-      }
-    });
-  }
-
-  // Save Allocation Schedule Button (Association Officer -> MySQL irrigation_logs)
+  // Save Irrigation Schedule Button (-> MySQL irrigation_logs)
   const saveScheduleBtn = document.getElementById("saveScheduleBtn");
   if (saveScheduleBtn) {
     saveScheduleBtn.addEventListener("click", saveAllocationScheduleLog);
@@ -314,44 +291,6 @@ function setAvailableWaterUI(liters) {
   const waterSlider = document.getElementById("waterSupplySlider");
   if (waterInput) waterInput.value = liters;
   if (waterSlider) waterSlider.value = Math.min(liters, parseFloat(waterSlider.max));
-}
-
-// ============================================================================
-// Dual Stakeholder Mode Management
-// ============================================================================
-function switchStakeholderRole(role) {
-  stakeholderRole = role;
-  document.querySelectorAll(".role-btn").forEach((btn) => {
-    if (btn.dataset.role === role) btn.classList.add("active");
-    else btn.classList.remove("active");
-  });
-
-  const quotaStrip = document.getElementById("officerQuotaStrip");
-  const logsCard = document.getElementById("associationLogsCard");
-  const sourceSelect = document.getElementById("waterSourceSelect");
-
-  if (role === "Association_Officer") {
-    if (quotaStrip) quotaStrip.style.display = "flex";
-    if (logsCard) logsCard.style.display = "block";
-    if (currentClusterObj) {
-      setAvailableWaterUI(parseFloat(currentClusterObj.association_water_quota_liters) || 150000);
-    }
-    if (sourceSelect) {
-      sourceSelect.value = "Canal Lift";
-      waterSourceType = "Canal Lift";
-    }
-    loadIrrigationLogs(currentClusterId);
-  } else {
-    if (quotaStrip) quotaStrip.style.display = "none";
-    if (logsCard) logsCard.style.display = "none";
-    setAvailableWaterUI(50000);
-    if (sourceSelect) {
-      sourceSelect.value = "Borewell";
-      waterSourceType = "Borewell";
-    }
-  }
-
-  simulateAllocation();
 }
 
 // ============================================================================
@@ -541,7 +480,6 @@ function renderClusterModalGrid(filterState = "all") {
   const soilWord = dicts[currentLang]?.modal?.soil_label || "Soil:";
   const gpsWord = dicts[currentLang]?.modal?.gps_label || "GPS:";
   const activeWord = dicts[currentLang]?.modal?.active_badge || "✓ Active";
-  const quotaWord = dicts[currentLang]?.planner?.canal_quota_label || "Quota:";
 
   clusters.forEach((c) => {
     const isSelected = c.cluster_id === currentClusterId;
@@ -554,7 +492,7 @@ function renderClusterModalGrid(filterState = "all") {
       <div class="cluster-card-header">
         <div>
           <div class="cluster-card-title">${c.cluster_name}</div>
-          <div class="cluster-card-assoc">${quotaWord} ${formatNumber(c.association_water_quota_liters)} L</div>
+          <div class="cluster-card-assoc">${stateLabel} • ${soilLabel}</div>
         </div>
         <span class="meta-pill state-pill" style="font-size: 11px;">${stateLabel}</span>
       </div>
@@ -587,9 +525,7 @@ function renderClusterModalGrid(filterState = "all") {
 async function loadClusterDashboard(clusterId) {
   const reqId = ++activeDashboardRequestId;
   try {
-    const res = await fetch(
-      `/api/clusters/${clusterId}/dashboard?stakeholder_role=${encodeURIComponent(stakeholderRole)}`
-    );
+    const res = await fetch(`/api/clusters/${clusterId}/dashboard`);
     if (!res.ok) throw new Error("Dashboard API returned " + res.status);
     const data = await res.json();
     if (reqId !== activeDashboardRequestId) return;
@@ -597,21 +533,12 @@ async function loadClusterDashboard(clusterId) {
     currentClusterObj = data.cluster;
     currentClusterId = data.cluster.cluster_id;
 
-    if (stakeholderRole === "Association_Officer") {
-      setAvailableWaterUI(parseFloat(data.cluster.association_water_quota_liters) || 150000);
-    }
-
     if (data.supported_crops && data.supported_crops.length > 0) {
       supportedCrops = data.supported_crops;
     }
 
     renderClusterMeta(data.cluster, data.database_backend);
     renderLiveWeatherRibbon(data.weather);
-
-    const quotaEl = document.getElementById("officerQuotaValue");
-    if (quotaEl) {
-      quotaEl.textContent = `${formatNumber(data.cluster.association_water_quota_liters)} L`;
-    }
 
     farmerPlots = (data.db_plots || []).map((p) => ({
       plot_id: p.plot_id,
@@ -631,6 +558,7 @@ async function loadClusterDashboard(clusterId) {
       plots: data.plots
     });
     renderIrrigationLogs(data.recent_logs || []);
+    loadIrrigationLogs(clusterId);
 
     loadFutureCrops(clusterId);
   } catch (err) {
@@ -644,14 +572,13 @@ function renderClusterMeta(c, dbType) {
   const dicts = window.TRANSLATIONS || {};
   document.getElementById("clusterNameTitle").textContent = c.cluster_name;
 
-  const quotaWord = dicts[currentLang]?.planner?.canal_quota_label || "Association Canal Quota:";
-  document.getElementById("clusterAssocName").textContent = `${quotaWord} ${formatNumber(c.association_water_quota_liters)} L`;
-
   const stateLabel = dicts[currentLang]?.states?.[c.state] || c.state;
+  const soilLabel = dicts[currentLang]?.soils?.[c.soil_type] || c.soil_type.replace("_", " ");
+  document.getElementById("clusterAssocName").textContent = `${stateLabel} • ${soilLabel}`;
+
   document.getElementById("clusterStatePill").textContent = stateLabel;
   document.getElementById("clusterCoords").textContent = `${Number(c.latitude).toFixed(2)}°N, ${Number(c.longitude).toFixed(2)}°E`;
 
-  const soilLabel = dicts[currentLang]?.soils?.[c.soil_type] || c.soil_type.replace("_", " ");
   document.getElementById("clusterSoil").textContent = soilLabel;
   document.getElementById("dbSourceVal").textContent = `${dbType} (${c.cluster_id ? "crop_regional_db" : "DB"})`;
 }
@@ -947,7 +874,7 @@ async function simulateAllocation() {
   const reqId = ++activeSimulateRequestId;
 
   const payload = {
-    stakeholder_role: stakeholderRole,
+    stakeholder_role: "Farmer",
     cluster_id: currentClusterId,
     available_water_liters: availableWaterLiters,
     water_source_type: waterSourceType,
@@ -1098,7 +1025,7 @@ function renderAllocationResultsTable(plots) {
 }
 
 // ============================================================================
-// Association Officer Logs (POST / GET /api/clusters/{cluster_id}/logs)
+// Saved Farmer Irrigation Schedules (POST / GET /api/clusters/{cluster_id}/logs)
 // ============================================================================
 async function saveAllocationScheduleLog() {
   if (!currentClusterId) return;
@@ -1108,7 +1035,7 @@ async function saveAllocationScheduleLog() {
   if (!lastSimulationData) return;
 
   const payload = {
-    stakeholder_role: stakeholderRole,
+    stakeholder_role: "Farmer",
     total_water_allocated_liters: availableWaterLiters,
     avg_csi: lastSimulationData.summary.farm_avg_csi,
     plots_served: lastSimulationData.summary.total_plots

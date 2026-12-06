@@ -52,9 +52,9 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="AgriStress — Farmer & Association Water Allocator",
-    description="Pure MySQL Regional Crop Stress Prediction, CRUD Field Management & Dual Stakeholder Water Allocation",
-    version="4.0.0",
+    title="AgriStress — Farmer Water & Crop Allocator",
+    description="Pure MySQL Regional Crop Stress Prediction, CRUD Field Management & Farmer Water Allocation",
+    version="4.1.0",
     lifespan=lifespan,
 )
 
@@ -70,7 +70,6 @@ app.add_middleware(
 # Strict Domain Validation Schemas
 # -----------------------------------------------------------------------------
 GrowthStageType = Literal["Initial", "Development", "Mid_Season", "Late_Season"]
-StakeholderRoleType = Literal["Farmer", "Association_Officer"]
 
 
 class PlotCreateRequest(BaseModel):
@@ -105,7 +104,6 @@ class SimulationPlotItem(BaseModel):
 
 
 class SimulateAllocationRequest(BaseModel):
-    stakeholder_role: StakeholderRoleType = "Farmer"
     cluster_id: int = Field(..., gt=0)
     available_water_liters: float = Field(..., ge=1000.0, le=5000000.0)
     water_source_type: Optional[str] = "Borewell"
@@ -113,7 +111,6 @@ class SimulateAllocationRequest(BaseModel):
 
 
 class IrrigationLogCreateRequest(BaseModel):
-    stakeholder_role: StakeholderRoleType = "Association_Officer"
     total_water_allocated_liters: float = Field(..., ge=0.0)
     avg_csi: float = Field(..., ge=0.0, le=1.0)
     plots_served: int = Field(..., ge=0)
@@ -444,13 +441,10 @@ def get_clusters(state: Optional[str] = Query(None, description="Optional state 
 
 
 @app.get("/api/clusters/{cluster_id}/dashboard")
-def get_cluster_dashboard(
-    cluster_id: int,
-    stakeholder_role: StakeholderRoleType = Query("Farmer"),
-):
+def get_cluster_dashboard(cluster_id: int):
     """Fetch cluster metadata, JOIN farmer_plots with crops_master, live Open-Meteo weather,
 
-    ML stress inference, prioritized water allocation, and recent logs.
+    ML stress inference, prioritized water allocation, and saved farmer logs.
     """
     cluster = database.get_cluster_by_id(cluster_id)
     if not cluster:
@@ -468,19 +462,15 @@ def get_cluster_dashboard(
     )
 
     db_plots = database.get_plots_by_cluster(cluster_id)
-    avail_water = (
-        float(cluster["association_water_quota_liters"])
-        if stakeholder_role == "Association_Officer"
-        else 50000.0
-    )
+    avail_water = 50000.0
 
     alloc = evaluate_and_allocate_plots(
         cluster=cluster,
         weather=weather,
         plots_input=db_plots,
         available_water_liters=avail_water,
-        water_source_type="Canal Lift" if stakeholder_role == "Association_Officer" else "Borewell",
-        stakeholder_role=stakeholder_role,
+        water_source_type="Borewell",
+        stakeholder_role="Farmer",
     )
 
     recent_logs = database.get_logs_by_cluster(cluster_id, limit=15)
@@ -506,7 +496,7 @@ def get_cluster_dashboard(
             "client_latency_ms": weather.get("verification", {}).get("client_latency_ms", 120),
         },
         "db_plots": db_plots,
-        "stakeholder_role": stakeholder_role,
+        "stakeholder_role": "Farmer",
         "water_budget": alloc["water_budget"],
         "summary": alloc["summary"],
         "plots": alloc["plots"],
@@ -578,7 +568,7 @@ def remove_existing_plot(plot_id: int):
 
 @app.post("/api/simulate-allocation")
 def simulate_allocation(req: SimulateAllocationRequest):
-    """Run live Open-Meteo + ML inference across stakeholder plots & available water."""
+    """Run live Open-Meteo + ML inference across farmer plots & available water."""
     cluster = database.get_cluster_by_id(req.cluster_id)
     if not cluster:
         raise HTTPException(status_code=404, detail=f"Farm cluster id={req.cluster_id} not found.")
@@ -598,7 +588,7 @@ def simulate_allocation(req: SimulateAllocationRequest):
         plots_input=plots_payload,
         available_water_liters=req.available_water_liters,
         water_source_type=req.water_source_type or "Borewell",
-        stakeholder_role=req.stakeholder_role,
+        stakeholder_role="Farmer",
     )
 
     return {
@@ -607,7 +597,7 @@ def simulate_allocation(req: SimulateAllocationRequest):
         "cluster_name": cluster["cluster_name"],
         "state": cluster["state"],
         "soil_type": cluster["soil_type"],
-        "stakeholder_role": req.stakeholder_role,
+        "stakeholder_role": "Farmer",
         "coordinates": {"latitude": cluster["latitude"], "longitude": cluster["longitude"]},
         "weather_summary": {
             "source": weather.get("source", "Live via Open-Meteo"),
@@ -629,14 +619,14 @@ def simulate_allocation(req: SimulateAllocationRequest):
 
 @app.post("/api/clusters/{cluster_id}/logs", status_code=status.HTTP_201_CREATED)
 def save_irrigation_log(cluster_id: int, req: IrrigationLogCreateRequest):
-    """INSERT INTO irrigation_logs to record an Association Officer / Farmer allocation."""
+    """INSERT INTO irrigation_logs to record a Farmer irrigation schedule run."""
     cluster = database.get_cluster_by_id(cluster_id)
     if not cluster:
         raise HTTPException(status_code=404, detail=f"Farm cluster id={cluster_id} not found.")
 
     log_entry = database.create_irrigation_log(
         cluster_id=cluster_id,
-        stakeholder_role=req.stakeholder_role,
+        stakeholder_role="Farmer",
         total_water_allocated_liters=req.total_water_allocated_liters,
         avg_csi=req.avg_csi,
         plots_served=req.plots_served,

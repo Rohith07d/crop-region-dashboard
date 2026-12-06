@@ -257,7 +257,7 @@ def seed_database() -> None:
             plot_count += 1
     print(f"Seeded {plot_count} realistic farmer plots into farmer_plots.")
 
-    # 3. Seed an initial sample allocation log per cluster for Association Officer history
+    # 3. Seed an initial sample farmer irrigation log per cluster
     log_count = 0
     for cluster in CLUSTERS_DATA:
         cid = cluster_id_map[cluster["cluster_name"]]
@@ -268,7 +268,7 @@ def seed_database() -> None:
                 cluster_id, stakeholder_role, total_water_allocated_liters, avg_csi, plots_served
             ) VALUES (%s, %s, %s, %s, %s)
             """,
-            (cid, "Association_Officer", cluster["association_water_quota_liters"], 0.42, num_plots),
+            (cid, "Farmer", 50000.0, 0.42, num_plots),
         )
         log_count += 1
     print(f"Seeded {log_count} baseline records into irrigation_logs.")
